@@ -355,6 +355,16 @@ export const EN = {
   "covers.travel_up": "Travel time up (s)",
   "covers.travel_down": "Travel time down (s)",
   "covers.time_help": "The position is estimated from the travel times. Above 90 % and below 10 % it drives fully with a margin, which resets the estimate. A radio remote of the manufacturer is not detected.",
+  "help.window.title": "Measuring a window",
+  "help.window.body": "All heights are measured from the floor, at the glass area that the blind covers.\nThe orientation is the direction you face when looking out of the window.\nExample: sill 90 cm, top 210 cm, sun may reach 100 cm.",
+  "help.skylight.title": "Measuring a roof window",
+  "help.skylight.body": "Tick “Roof window” at the cover to get these fields.\nThe pitch is the angle of the roof against the floor: 0° would be flat, 90° a wall. A spirit level app on the phone, laid on the pane, shows it.\nExample: sill 120 cm, length 110 cm, pitch 40°.",
+  "help.measure.window_bottom": "from the floor to the lower edge of the glass.",
+  "help.measure.window_top": "from the floor to the upper edge of the glass.",
+  "help.measure.depth": "how far the sun may shine into the room, measured on the floor.",
+  "help.measure.sill": "from the floor straight up to the lower edge of the glass.",
+  "help.measure.window_length": "glass length from the lower to the upper edge, along the slope.",
+  "help.measure.pitch": "angle between the roof and the horizontal.",
 };
 
 export const DE = {
@@ -712,6 +722,16 @@ export const DE = {
   "covers.travel_up": "Laufzeit auf (s)",
   "covers.travel_down": "Laufzeit zu (s)",
   "covers.time_help": "Die Position wird aus den Laufzeiten geschätzt. Über 90 % und unter 10 % fährt er mit Zugabe ganz durch, das setzt die Schätzung zurück. Eine Funk-Fernbedienung des Herstellers wird nicht erkannt.",
+  "help.window.title": "Fenster ausmessen",
+  "help.window.body": "Alle Höhen werden vom Boden aus gemessen, an der Glasfläche, die der Rollladen abdeckt.\nDie Ausrichtung ist die Richtung, in die du schaust, wenn du aus dem Fenster siehst.\nBeispiel: unten 90 cm, oben 210 cm, Sonne darf 100 cm rein.",
+  "help.skylight.title": "Dachfenster ausmessen",
+  "help.skylight.body": "Setz beim Rollladen den Haken „Dachfenster“, dann erscheinen diese Felder.\nDie Dachneigung ist der Winkel des Dachs zum Boden: 0° wäre flach, 90° eine Wand. Eine Wasserwaagen-App auf dem Handy, an die Scheibe gelegt, zeigt ihn an.\nBeispiel: Unterkante 120 cm, Länge 110 cm, Neigung 40°.",
+  "help.measure.window_bottom": "vom Boden bis zur Unterkante der Glasfläche.",
+  "help.measure.window_top": "vom Boden bis zur Oberkante der Glasfläche.",
+  "help.measure.depth": "wie weit die Sonne in den Raum scheinen darf, am Boden gemessen.",
+  "help.measure.sill": "vom Boden senkrecht bis zur Unterkante der Glasfläche.",
+  "help.measure.window_length": "Glaslänge von der Unter- zur Oberkante, entlang der Schräge gemessen.",
+  "help.measure.pitch": "Winkel zwischen Dach und Waagerechter.",
 };
 
 export const DIRECTION_NAMES = {

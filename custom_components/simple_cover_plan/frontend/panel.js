@@ -1,12 +1,13 @@
 // SimpleCoverPlan configuration panel. One web component, no build step, no dependencies.
-import { STATE_NAMES, directionName, translate } from "./i18n.js?v=0.7.0";
-import * as M from "./model.js?v=0.7.0";
+import { STATE_NAMES, directionName, translate } from "./i18n.js?v=0.7.1";
+import * as M from "./model.js?v=0.7.1";
+import { skylightSketch, windowSketch } from "./sketches.js?v=0.7.1";
 
 const TABS = ["status", "covers", "groups", "plans", "priorities", "settings", "help"];
 const STATUS_REFRESH_MS = 15000;
 const SAVE_DELAY_MS = 400;
 const LIVE_THROTTLE_MS = 1000;
-const ICON_URL = new URL("./icon.png?v=0.7.0", import.meta.url).href;
+const ICON_URL = new URL("./icon.png?v=0.7.1", import.meta.url).href;
 const SORT_KEY = "simple_cover_plan_cover_sort";
 const SENSOR_PREFIXES = ["sensor.", "binary_sensor.", "input_boolean.", "input_number.", "input_select.", "weather."];
 const CLASS_ORDER = ["temperature", "illuminance", "wind_speed", "humidity", "precipitation", "precipitation_intensity"];
@@ -71,6 +72,8 @@ ul.chain { margin:6px 0 0; padding-left:18px; font-size:13px; }
 @media (max-width: 700px) { .ifthen { grid-template-columns:1fr; } }
 .preview { margin:6px 0; font-size:13px; color: var(--primary-color); }
 .help p { margin:4px 0; line-height:1.4; }
+.help ol { padding-left:20px; line-height:1.4; }
+.sketch { display:block; width:100%; max-width:440px; margin:0 auto; }
 .weekdays { display:flex; flex-wrap:wrap; gap:12px; }
 `;
 
@@ -1344,15 +1347,27 @@ export class SimpleCoverPlanPanel extends HTMLElement {
 
   // -- help
 
+  // Drawing with a numbered legend; the legend uses the same names as the form fields.
+  _sketch(key) {
+    const sketches = {
+      window: [windowSketch, ["covers.window_bottom", "covers.window_top", "covers.depth"]],
+      skylight: [skylightSketch, ["covers.sill", "covers.window_length", "covers.pitch", "covers.depth"]],
+    };
+    if (!sketches[key]) return "";
+    const [draw, fields] = sketches[key];
+    const legend = fields.map((f) => `<li><strong>${M.esc(this._t(f))}</strong>: ${M.esc(this._t(`help.measure.${f.split(".")[1]}`))}</li>`).join("");
+    return `${draw(M.esc(this._t(`help.${key}.title`)))}<ol>${legend}</ol>`;
+  }
+
   _view_help() {
     const groups = [
       ["help.group.intro", ["what"]],
-      ["help.group.setup", ["steps", "types", "conditions", "times"]],
+      ["help.group.setup", ["steps", "window", "skylight", "types", "conditions", "times"]],
       ["help.group.tips", ["priorities", "manual", "tips"]],
     ];
     return groups
       .map(([title, items]) => `<h2 class="group">${M.esc(this._t(title))}</h2><div class="max2">${items
-        .map((key) => `<div class="card help"><h2>${M.esc(this._t(`help.${key}.title`))}</h2>${this._paragraphs(this._t(`help.${key}.body`))}</div>`)
+        .map((key) => `<div class="card help"><h2>${M.esc(this._t(`help.${key}.title`))}</h2>${this._sketch(key)}${this._paragraphs(this._t(`help.${key}.body`))}</div>`)
         .join("")}</div>`)
       .join("");
   }

@@ -2,6 +2,9 @@
 
 Package labels are the delivery rounds; the integration version is in `manifest.json`.
 
+## 0.7.1
+- Help: sketches showing how to measure a window and a roof window.
+
 ## 0.7.0
 - Covers without position feedback: control by travel time (position estimated).
 - Roof windows: sill height, window length and pitch for sun protection.

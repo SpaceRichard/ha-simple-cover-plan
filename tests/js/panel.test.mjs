@@ -634,7 +634,7 @@ test("help tab is grouped into introduction, setup and tips", async () => {
   await tick(10);
   tab(panel, "help");
   assert.deepEqual($$(panel, "h2.group").map((h) => h.textContent), ["Einleitung", "Einrichtung", "Hinweise und Tipps"]);
-  assert.equal($$(panel, ".help").length, 8);
+  assert.equal($$(panel, ".help").length, 10);
   assert.match($(panel, "main").textContent, /Einrichten in fünf Schritten/);
 });
 
@@ -914,4 +914,17 @@ test("covers: time control and roof window show their fields", async () => {
   await panel.saveNow();
   const cover = lastSaved(calls).covers[0];
   assert.deepEqual([cover.drive, cover.travel_up_s, cover.skylight, cover.pitch], ["time", 25, true, 38]);
+});
+
+test("help shows measuring sketches whose legend matches the form fields", async () => {
+  const { panel } = setup({ language: "de" });
+  await tick(10);
+  tab(panel, "help");
+  const sketches = $$(panel, "svg.sketch");
+  assert.equal(sketches.length, 2);
+  const legend = (svg) => [...svg.parentElement.querySelectorAll("li strong")].map((s) => s.textContent);
+  assert.deepEqual(legend(sketches[0]), ["Fenster unten (cm)", "Fenster oben (cm)", "Sonne darf so weit rein (cm)"]);
+  assert.equal(legend(sketches[1]).length, 4);
+  assert.equal(sketches[0].querySelectorAll("text").length, 3);
+  assert.equal(sketches[1].querySelectorAll("text").length, 4);
 });
