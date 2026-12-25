@@ -70,7 +70,8 @@ Python tests need `home-assistant-frontend` as well (the integration depends on 
 - **Conditions** (sun protection and protection plans): sensor, operator (= != < <= > >=) and value, combined with AND or OR. Older models are converted automatically.
 - **Sun protection** drives to a computed or a fixed position and never below the plan's or the cover's minimum.
 - **Random times** are chosen once per day and plan, so they do not jump between evaluations.
-- **Default action:** when no plan wants anything, covers open (default) or keep their position.
+- **No action at the end:** a schedule's "Until" can leave the cover as it is (for example to sleep in).
+- **Debug log:** last 1000 lines in the diagnostics download.
 - **Day types are defined in the Settings tab:** weekend days, public holidays and special days by date (once or every year) and the school holidays source. Weekdays that are not weekend days are workdays.
 
 ## Not done yet

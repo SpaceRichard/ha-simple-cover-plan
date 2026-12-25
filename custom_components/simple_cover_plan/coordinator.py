@@ -133,6 +133,7 @@ class SimpleCoverPlanCoordinator(DataUpdateCoordinator[dict[str, Decision]]):
         old = self.controller.settings
         new = Settings.from_options(self.config_entry.options)
         self.controller.settings = new
+        self.controller.trace("settings_changed", settings=new)
         self.async_setup_listeners()
         source_changed = (old.holiday_source, old.holiday_state) != (new.holiday_source, new.holiday_state)
         if source_changed:
@@ -153,6 +154,7 @@ class SimpleCoverPlanCoordinator(DataUpdateCoordinator[dict[str, Decision]]):
             holidays = await async_fetch_api(self.hass, settings.holiday_state, today)
         except HolidayFetchError as err:
             _LOGGER.warning("%s; keeping previously loaded data", err)
+            self.controller.trace("holidays_failed", error=err)
             self._sync_issues()
             return
         self.controller.set_holidays([(h.start, h.end, h.name) for h in holidays], dt_util.now())

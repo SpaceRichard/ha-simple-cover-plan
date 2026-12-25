@@ -2,6 +2,11 @@
 
 Package labels are the delivery rounds; the integration version is in `manifest.json`.
 
+## 3g (0.6.0)
+- A schedule's "Until" can be "No action": the cover stays until opened by hand; lower priority plans do not move it until the next start.
+- Removed the house setting "keep position" (old values are ignored).
+- Debug log (last 1000 lines) in the diagnostics download and in the HA log at debug level.
+
 ## 3f (0.5.0)
 - Fix: a cover that was already at the target did not get the target remembered and was not moved back later (it stayed closed in the morning).
 - A schedule without a row for a day type uses the next applicable one: special day, public holiday, school holidays, away, weekend, workday.

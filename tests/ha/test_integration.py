@@ -327,11 +327,11 @@ async def test_websocket_settings_drop_removed_keys_and_house_switch(
     await client.send_json({"id": 1, "type": "simple_cover_plan/settings/get"})
     options = (await client.receive_json())["result"]["options"]
     assert options["holiday_source"] == "none" and "holiday_calendar" not in options and "public_holiday_entity" not in options
-    assert options["default_action"] == "open" and options["position_step"] == 10
-    await client.send_json({"id": 2, "type": "simple_cover_plan/settings/save", "options": options | {"default_action": "keep", "position_step": 5}})
+    assert "default_action" not in options and options["position_step"] == 10
+    await client.send_json({"id": 2, "type": "simple_cover_plan/settings/save", "options": options | {"position_step": 5}})
     assert (await client.receive_json())["success"]
     await hass.async_block_till_done()
-    assert mock_entry.runtime_data.controller.settings.default_action == "keep"
+    assert mock_entry.runtime_data.controller.settings.position_step == 5
     await client.send_json({"id": 3, "type": "simple_cover_plan/house/set", "enabled": False})
     assert (await client.receive_json())["success"]
     assert hass.states.get("switch.simplecoverplan_automation").state == "off"

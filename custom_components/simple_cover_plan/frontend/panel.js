@@ -1,6 +1,6 @@
 // SimpleCoverPlan configuration panel. One web component, no build step, no dependencies.
-import { STATE_NAMES, directionName, translate } from "./i18n.js?v=0.5.0";
-import * as M from "./model.js?v=0.5.0";
+import { STATE_NAMES, directionName, translate } from "./i18n.js?v=0.6.0";
+import * as M from "./model.js?v=0.6.0";
 
 const TABS = ["status", "covers", "groups", "plans", "priorities", "settings", "help"];
 const STATUS_REFRESH_MS = 15000;
@@ -319,7 +319,8 @@ export class SimpleCoverPlanPanel extends HTMLElement {
     const [obj, rel, root] = this._resolve(path);
     const kind = el.dataset.kind || "str";
     if (kind === "timekind") {
-      M.setPath(obj, rel, el.value === "sun" ? { sun: "sunset", offset: 0 } : { time: "19:00" });
+      const specs = { sun: { sun: "sunset", offset: 0 }, time: { time: "19:00" }, none: null };
+      M.setPath(obj, rel, specs[el.value]);
       return this._changed(root);
     }
     if (kind === "effect-kind") {
@@ -660,6 +661,10 @@ export class SimpleCoverPlanPanel extends HTMLElement {
         continue;
       }
       const daytype = this._t(`daytype.${window.start_day_type}`);
+      if (!window.end) {
+        el.textContent = this._t("plans.next_open_end", { start: this._fmtDateTime(window.start), daytype });
+        continue;
+      }
       el.textContent = window.active
         ? this._t("plans.next_active", { end: this._fmtDateTime(window.end), daytype })
         : this._t("plans.next_start", { start: this._fmtDateTime(window.start), end: this._fmtDateTime(window.end), daytype });
@@ -852,7 +857,7 @@ export class SimpleCoverPlanPanel extends HTMLElement {
     if (!d) return "";
     const pos = (v) => (v === null || v === undefined ? "" : ` ${v} %`);
     const next = d.next
-      ? `${this._fmtDateTime(d.next.at)}:${pos(d.next.position)} ${d.next.plan_name || this._t(d.next.kind === "keep" ? "reason.default_keep" : "reason.default")}`
+      ? `${this._fmtDateTime(d.next.at)}:${pos(d.next.position)} ${d.next.plan_name || this._t("reason.default")}`
       : this._t("status.next_none");
     const rows = (d.history || [])
       .map((h) => `<li>${M.esc(this._fmtDateTime(h.at))}: ${M.esc(this._t(`history.${h.event}`))}${M.esc(pos(h.position))}${h.plan ? ` (${M.esc(h.plan)})` : ""}</li>`)
@@ -990,11 +995,17 @@ export class SimpleCoverPlanPanel extends HTMLElement {
     return lists + (cards || `<p class="muted">${M.esc(this._t("plans.empty"))}</p>`) + add;
   }
 
-  _timeSpec(path, spec, label) {
+  _timeSpec(path, spec, label, { allowNone = false } = {}) {
+    const none = allowNone ? `<option value="none" ${spec ? "" : "selected"}>${M.esc(this._t("plans.kind.none"))}</option>` : "";
+    if (!spec) {
+      return `<div class="timespec"><strong>${M.esc(label)}</strong><div class="controls"><select data-path="${M.esc(path)}" data-kind="timekind">
+        <option value="time">${M.esc(this._t("plans.kind.time"))}</option><option value="sun">${M.esc(this._t("plans.kind.sun"))}</option>${none}</select></div>
+        <div class="muted">${M.esc(this._t("plans.no_end_help"))}</div></div>`;
+    }
     const isSun = spec.sun !== undefined;
     const kind = `<select data-path="${M.esc(path)}" data-kind="timekind">
       <option value="time" ${isSun ? "" : "selected"}>${M.esc(this._t("plans.kind.time"))}</option>
-      <option value="sun" ${isSun ? "selected" : ""}>${M.esc(this._t("plans.kind.sun"))}</option></select>`;
+      <option value="sun" ${isSun ? "selected" : ""}>${M.esc(this._t("plans.kind.sun"))}</option>${none}</select>`;
     const random = this._field(this._t("plans.random"), this._input(`${path}.random`, spec.random || "", "delint", { type: "number", attrs: 'min="0" max="120"' }));
     const main = isSun
       ? `${kind}${this._select(`${path}.sun`, spec.sun, M.SUN_EVENTS.map((e) => [e, this._t(`plans.event.${e}`)]))}
@@ -1051,7 +1062,7 @@ export class SimpleCoverPlanPanel extends HTMLElement {
       const row = plan.rows[day];
       const locked = day === "workday";
       const check = `<label><input type="checkbox" data-change="toggle-row" data-plan="${i}" data-day="${day}" ${row ? "checked" : ""} ${locked ? "disabled" : ""}> <strong>${M.esc(this._t(`daytype.${day}`))}</strong></label>`;
-      const times = row ? `${this._timeSpec(`${p}.rows.${day}.start`, row.start, startLabel)}${this._timeSpec(`${p}.rows.${day}.end`, row.end, endLabel)}` : "";
+      const times = row ? `${this._timeSpec(`${p}.rows.${day}.start`, row.start, startLabel)}${this._timeSpec(`${p}.rows.${day}.end`, row.end, endLabel, { allowNone: true })}` : "";
       return `<div class="row"><div class="grow">${check}${times}</div></div>`;
     }).join("");
     return this._ifThen(rows, this._driveTo(`${p}.position`, plan.position, plan));
@@ -1248,9 +1259,6 @@ export class SimpleCoverPlanPanel extends HTMLElement {
         ${this._field(this._t("settings.school_source"), this._select("s.holiday_source", source, ["none", "api"].map((v) => [v, this._t(`settings.source.${v}`)]), "str", 'data-rerender="1"'))}
         ${source === "api" ? this._field(this._t("settings.state"), this._select("s.holiday_state", o.holiday_state || "", stateOptions)) : ""}
       </div>${source === "api" ? `<div class="row"><span class="muted grow">${M.esc(loaded)}</span><button class="action secondary small" data-action="refresh-holidays">${M.esc(this._t("settings.refresh_now"))}</button></div>${table}` : ""}</div>`;
-    const defaults = `<div class="card"><h2>${M.esc(this._t("settings.default_action"))}</h2>
-      ${this._select("s.default_action", o.default_action || "open", ["open", "keep"].map((v) => [v, this._t(`settings.default.${v}`)]))}
-      <p class="muted">${M.esc(this._t("settings.default_help"))}</p></div>`;
     const pause = `<div class="card"><h2>${M.esc(this._t("settings.pause"))}</h2><div class="fields2">
         ${this._field(this._t("settings.pause_mode"), this._select("s.pause_mode", o.pause_mode || "plan_change", ["plan_change", "duration"].map((v) => [v, this._t(`settings.pause_mode.${v}`)])))}
         ${this._field(this._t("settings.pause_minutes"), this._input("s.pause_minutes", o.pause_minutes ?? 60, "int", { type: "number", attrs: 'min="1" max="1440"' }))}
@@ -1265,7 +1273,7 @@ export class SimpleCoverPlanPanel extends HTMLElement {
       </div></div>`;
     const display = `<div class="card"><h2>${M.esc(this._t("settings.display"))}</h2>
       ${this._field(this._t("settings.position_step"), this._select("s.position_step", o.position_step ?? 10, [1, 5, 10].map((v) => [v, this._t(`settings.step.${v}`)]), "int", 'data-rerender="1"'))}</div>`;
-    return `${lists}<div class="max3">${presence}${daytypes}${school}${defaults}${pause}${check}${drive}${display}</div>`;
+    return `${lists}<div class="max3">${presence}${daytypes}${school}${pause}${check}${drive}${display}</div>`;
   }
 
   // -- help

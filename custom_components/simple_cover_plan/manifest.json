@@ -15,8 +15,9 @@
   "documentation": "https://github.com/SpaceRichard/ha-simple-cover-plan",
   "integration_type": "service",
   "iot_class": "cloud_polling",
+  "loggers": ["custom_components.simple_cover_plan"],
   "issue_tracker": "https://github.com/SpaceRichard/ha-simple-cover-plan/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.5.0"
+  "version": "0.6.0"
 }

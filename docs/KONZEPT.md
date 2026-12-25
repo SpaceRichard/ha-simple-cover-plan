@@ -1,6 +1,6 @@
-# SimpleCoverPlan – Konzept (kompakt, Stand 3f)
+# SimpleCoverPlan – Konzept (kompakt, Stand 3g)
 
-Kompakte Fassung des Konzeptdokuments, passend zum Code 0.5.0.
+Kompakte Fassung des Konzeptdokuments, passend zum Code 0.6.0.
 
 ## Leitsatz
 **Simple.** Funktionen dürfen dazukommen, die Lösung darf funktionaler werden, nie komplexer.
@@ -28,7 +28,13 @@ Gute Standardwerte. Jede Entscheidung ist erklärbar. Neue Konzepte kommen nicht
 2. Zeitplan und Sonnenschutz: je ein Platz, die spezifischste Zuweisung gewinnt.
 3. Nach Priorität (Schutz 80–100, Sonderplan 60, Zeitplan 40, Sonnenschutz 20) fragen; der erste
    Plan mit Meinung gewinnt. Begrenzungen gelten für Pläne mit niedrigerer Priorität.
-4. Sonst Standard: öffnen oder Position beibehalten.
+4. Sonst Standard: öffnen.
+
+**Bis: Keine Aktion** (nur Zeitplan): Am Ende wird nicht geöffnet. Der Rollladen bleibt bis zum
+nächsten Start, auch Pläne mit niedrigerer Priorität fahren ihn nicht.
+
+## Debug
+Die letzten 1000 Zeilen stehen im Diagnose-Download (`state.debug_log`), live im HA-Log mit Level debug.
 
 ## Tagestyp
 Sondertag > Feiertag > Ferien > Abwesend > Wochenende > Werktag. Definiert im Reiter Einstellungen.

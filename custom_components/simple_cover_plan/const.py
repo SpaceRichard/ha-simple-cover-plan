@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "simple_cover_plan"
 NAME = "SimpleCoverPlan"
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 
 PANEL_URL_PATH = "simple-cover-plan"
 PANEL_STATIC_URL = "/simple_cover_plan_static"

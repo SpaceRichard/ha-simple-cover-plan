@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 
 from .context import Context
 from .models import AnyPlan, DayType, SchedulePlan, SpecialPlan
-from .windows import month_day_in_range, window_starting
+from .windows import month_day_in_range, open_until, window_starting
 
 SCHEDULE_HORIZON_DAYS = 14
 SPECIAL_HORIZON_DAYS = 400
@@ -31,6 +31,6 @@ def next_window(plan: AnyPlan, ctx: Context) -> tuple[datetime, datetime] | None
     today = ctx.now.date()
     for offset in range(-1, horizon):
         window = plan_window(plan, ctx, today + timedelta(days=offset))
-        if window is not None and window[1] > ctx.now:
+        if window is not None and (window[1] or open_until(window[0])) > ctx.now:
             return window
     return None

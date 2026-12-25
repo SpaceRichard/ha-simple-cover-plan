@@ -15,7 +15,6 @@ PAUSE_DURATION = "duration"
 PRESENT_STATES = frozenset({"home", "on"})
 ABSENT_STATES = frozenset({"not_home", "away", "off"})
 
-DEFAULT_ACTIONS = ("open", "keep")
 POSITION_STEPS = (1, 5, 10)
 
 
@@ -31,7 +30,6 @@ class Settings:
     holiday_state: str | None = None  # state code for the API, for example BY
     weekend_days: list[int] = field(default_factory=lambda: [5, 6])  # Monday = 0
     day_entries: list[dict] = field(default_factory=list)  # public holidays and special days by date
-    default_action: str = "open"  # what to do when no plan wants anything: open or keep
     position_step: int = 10  # panel only: steps of the position choices
 
     @classmethod
@@ -40,8 +38,6 @@ class Settings:
         settings = cls(**{key: value for key, value in options.items() if key in known})
         if settings.holiday_source not in ("none", "api"):
             settings.holiday_source = "none"  # the calendar source was removed
-        if settings.default_action not in DEFAULT_ACTIONS:
-            settings.default_action = "open"
         return settings
 
 
@@ -57,12 +53,14 @@ class RuntimeState:
     holidays_fetched: datetime | None = None
     history: dict[str, list[dict]] = field(default_factory=dict)  # per cover, newest last
     signatures: dict[str, str] = field(default_factory=dict)  # last logged decision per cover
+    debug_log: list[str] = field(default_factory=list)  # newest last, in the diagnostics download
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "house_enabled": self.house_enabled,
             "history": self.history,
             "signatures": self.signatures,
+            "debug_log": self.debug_log,
             "cover_enabled": self.cover_enabled,
             "pauses": {key: pause.to_dict() for key, pause in self.pauses.items()},
             "last_targets": self.last_targets,
@@ -80,6 +78,7 @@ class RuntimeState:
             house_enabled=bool(data.get("house_enabled", True)),
             history={key: list(value) for key, value in data.get("history", {}).items()},
             signatures=dict(data.get("signatures", {})),
+            debug_log=list(data.get("debug_log", [])),
             cover_enabled=dict(data.get("cover_enabled", {})),
             pauses={key: Pause.from_dict(value) for key, value in data.get("pauses", {}).items()},
             last_targets={key: (None if value is None else int(value)) for key, value in data.get("last_targets", {}).items()},

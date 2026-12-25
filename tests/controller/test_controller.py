@@ -280,22 +280,6 @@ async def test_settings_day_entries_and_weekend_days_change_the_day_type():
     assert controller.preview(date(2026, 3, 14))["day_type"] == "workday"  # Saturday is no weekend any more
 
 
-async def test_default_keep_does_not_open_and_next_evening_drives_again():
-    controller, host = make(settings=Settings(default_action="keep"), now=dt(*WED, 12, 0))
-    await controller.async_evaluate()  # adopts "keep", the cover stays open
-    await host.advance(hours=7, minutes=1)  # 19:01, night window
-    await controller.async_evaluate()
-    assert host.calls == [("cover.c1", 0)]
-    await host.advance(hours=12)  # 07:01 next day: window over, default keeps the position
-    await controller.async_evaluate()
-    assert host.calls == [("cover.c1", 0)]  # nothing opened
-    assert controller.state.last_targets["c1"] is None
-    host.covers["cover.c1"] = CoverInfo(100)  # the user opened the cover by hand
-    await host.advance(hours=12)  # 19:01 again
-    await controller.async_evaluate()
-    assert host.calls[-1] == ("cover.c1", 0)  # driven again although the target is the same
-
-
 async def test_status_reports_pause_kind_and_next_start():
     controller, host = make()
     await controller.async_evaluate()
@@ -322,5 +306,5 @@ async def test_state_roundtrip_with_names_and_unknown_targets():
 
 
 def test_settings_from_old_options_ignore_removed_keys():
-    settings = Settings.from_options({"holiday_source": "calendar", "holiday_calendar": "calendar.x", "public_holiday_entity": "binary_sensor.w", "default_action": "nonsense"})
-    assert settings.holiday_source == "none" and settings.default_action == "open"
+    settings = Settings.from_options({"holiday_source": "calendar", "holiday_calendar": "calendar.x", "public_holiday_entity": "binary_sensor.w", "default_action": "keep"})
+    assert settings.holiday_source == "none" and not hasattr(settings, "default_action")

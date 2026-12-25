@@ -12,7 +12,7 @@ Zum Start zwei bis drei Rollläden und ein Zeitplan am Haus.
 - [ ] Gruppe Pausieren, Aus, An; Haus-Schalter
 - [ ] Sonnenschutz fest und berechnet; „Nächste Freigabe“ plausibel
 - [ ] Schutzplan (Sturm: Position, Frost: Begrenzung)
-- [ ] „Position beibehalten“: morgens öffnet nichts, abends schließt er wieder
+- [ ] „Bis: Keine Aktion“ (Wochenende): morgens öffnet nichts, abends schließt er wieder
 - [ ] Schulferien laden, Tabelle erscheint
 - [ ] Neustart von Home Assistant: keine unerwartete Fahrt, Pausen bleiben
 

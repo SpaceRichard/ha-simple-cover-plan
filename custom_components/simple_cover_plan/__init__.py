@@ -8,7 +8,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
-from .const import MODEL_STORAGE_KEY, PLATFORMS, STATE_STORAGE_KEY, STORAGE_VERSION
+from .const import MODEL_STORAGE_KEY, PLATFORMS, STATE_STORAGE_KEY, STORAGE_VERSION, VERSION
 from .controller import Controller
 from .coordinator import SimpleCoverPlanConfigEntry, SimpleCoverPlanCoordinator
 from .engine import model_from_dict
@@ -46,6 +46,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SimpleCoverPlanConfigEnt
     entry.runtime_data = coordinator
 
     controller.prime_positions()
+    controller.trace("started", version=VERSION, covers=len(model.covers), last_targets=state.last_targets)
     coordinator.async_setup_listeners()
     await coordinator.async_config_entry_first_refresh()
 

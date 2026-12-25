@@ -18,7 +18,7 @@ from .models import (
     SunPlan,
 )
 from .solar import shading_position, sun_in_view
-from .windows import in_window, month_day_in_range
+from .windows import month_day_in_range, window_state
 
 SENSOR_FAILURE_GRACE = timedelta(minutes=30)
 UNAVAILABLE = ("unavailable", "unknown")
@@ -26,7 +26,7 @@ UNAVAILABLE = ("unavailable", "unknown")
 
 @dataclass(frozen=True)
 class Outcome:
-    kind: Literal["position", "nothing", "hold", "limit"]
+    kind: Literal["position", "nothing", "hold", "limit", "keep"]
     position: int | None = None
     min_position: int | None = None
     max_position: int | None = None
@@ -90,12 +90,15 @@ def sun_conditions_met(plan: SunPlan, ctx: Context) -> bool:
 def evaluate_plan(plan: AnyPlan, cover: Cover, ctx: Context) -> Outcome:
     match plan:
         case SchedulePlan():
-            if in_window(plan.rows, ctx, key=plan.id):
+            state = window_state(plan.rows, ctx, key=plan.id)
+            if state == "in":
                 return Outcome("position", position=plan.position, detail="in_window")
+            if state == "keep":
+                return Outcome("keep", detail="no_end_action")
             return Outcome("nothing", detail="outside_window")
         case SpecialPlan():
             rows = {DayType.WORKDAY: plan.row}
-            if in_window(rows, ctx, lambda d: month_day_in_range(d, plan.date_start, plan.date_end), plan.id):
+            if window_state(rows, ctx, lambda d: month_day_in_range(d, plan.date_start, plan.date_end), plan.id) == "in":
                 return Outcome("position", position=plan.position, detail="in_window")
             return Outcome("nothing", detail="outside_window")
         case SunPlan():

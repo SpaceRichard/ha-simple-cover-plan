@@ -6,7 +6,7 @@ from datetime import date, time, timedelta
 
 import pytest
 
-from custom_components.simple_cover_plan.engine import DecisionKind, model_from_dict, resolve
+from custom_components.simple_cover_plan.engine import model_from_dict, resolve
 from custom_components.simple_cover_plan.engine.models import (
     Condition,
     Cover,
@@ -84,15 +84,6 @@ def test_computed_sun_plan_never_goes_below_the_plan_minimum():
     plan = SunPlan("sun", "Sun", min_position=25)
     decision = resolve(cover, build([cover], [plan], [house("sun")]), make_ctx(dt(2026, 7, 7, 12), sun=FakeSun(180, 40)))
     assert decision.position == 25
-
-
-def test_default_action_keep_gives_a_keep_decision(south):
-    model = build([south], [night_plan()], [house("night")])
-    day = resolve(south, model, make_ctx(dt(2026, 3, 11, 12), default_action="keep"))
-    assert day.kind is DecisionKind.KEEP and day.reason == "default_keep" and day.position is None
-    night = resolve(south, model, make_ctx(dt(2026, 3, 11, 22), default_action="keep"))
-    assert night.kind is DecisionKind.POSITION and night.position == 0
-    assert resolve(south, model, make_ctx(dt(2026, 3, 11, 12))).position == 100  # default "open"
 
 
 def test_random_time_is_stable_per_day_and_stays_in_bounds():

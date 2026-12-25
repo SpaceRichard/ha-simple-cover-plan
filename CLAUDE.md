@@ -1,7 +1,7 @@
 # CLAUDE.md – SimpleCoverPlan
 
 Home Assistant custom integration (`simple_cover_plan`) that controls covers with plans.
-Replaces a Node-RED setup. State: integration 0.5.0 with panel, user testing on a real system.
+Replaces a Node-RED setup. State: integration 0.6.0 with panel, user testing on a real system.
 
 ## Motto: Simple
 
@@ -63,7 +63,7 @@ elsewhere and run both test suites on that copy.
 - A new target is remembered even when no movement is needed (see tests/controller/test_history.py).
 - Positions as in HA: 0 closed, 100 open. End positions are driven even below the minimum delta.
 - First sight of a cover never moves it (the decision is only remembered).
-- A `KEEP` decision (default action "keep") sets `last_targets[cover] = None`, so the next plan drives again.
+- A `KEEP` decision (schedule end "no action") sets `last_targets[cover] = None`, so the next plan drives again.
 - Schedule and sun protection are one slot per cover: most specific assignment wins (cover > group > house).
   Other plans are collected and sorted by priority.
 - A limit applies to decisions of plans with lower priority than the limit.
@@ -73,6 +73,11 @@ elsewhere and run both test suites on that copy.
 - Random times are seeded per plan and day; never use unseeded randomness in the engine.
 - Protection: a failed sensor counts as met after 30 minutes. Sun release: a failed sensor counts as not met.
 - School holiday API dates: use the date part only, no time zone conversion.
+
+## Debugging
+
+- Ask for the diagnostics download; `state.debug_log` has decisions with the full chain, cover state
+  changes, drives, pauses and position checks. Add `Controller.trace` calls for new paths.
 
 ## Changing things
 
@@ -98,7 +103,7 @@ elsewhere and run both test suites on that copy.
 - Priorities use arrow buttons, no drag and drop.
 - Command drive for covers without position (roof windows), to be designed with the user.
 - Predefined public holidays (later version).
-- Real devices: manual detection, random times, "keep" mode. Target HA 2026.12 (tests run on 2026.2.3).
+- Real devices: manual detection, random times, end "no action". Target HA 2026.12 (tests run on 2026.2.3).
 - hassfest, HACS publication.
 
 More: `docs/KONZEPT.md` (behaviour, German), `docs/TESTPLAN.md`, `CHANGELOG.md`.

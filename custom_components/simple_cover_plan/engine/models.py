@@ -93,7 +93,7 @@ def at(hour: int, minute: int = 0) -> TimeSpec:
 @dataclass(frozen=True)
 class TimeRow:
     start: TimeSpec
-    end: TimeSpec
+    end: TimeSpec | None  # None: no action at the end, the cover is opened by hand
 
 
 def _check_pos(value: int | None, name: str) -> None:
@@ -156,6 +156,8 @@ class SpecialPlan:
 
     def __post_init__(self) -> None:
         _check_pos(self.position, "position")
+        if self.row.end is None:
+            raise ValueError("A special plan needs an end")
 
 
 OPERATORS = ("=", "!=", "<", "<=", ">", ">=")

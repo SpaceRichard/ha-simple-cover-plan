@@ -18,6 +18,7 @@ from .engine.models import DayType, Model, ProtectionPlan, SunPlan
 from .engine.pause import Pause
 from .engine.plans import protection_active, sun_conditions_met
 from .engine.preview import next_window
+from .engine.windows import open_until
 from .engine.inheritance import effective_plans
 from .host import Host
 from .state import ABSENT_STATES, PAUSE_DURATION, PRESENT_STATES, RuntimeState, Settings
@@ -30,6 +31,7 @@ CHECK_RETRY_S = 30
 CHECK_MAX_WAIT_S = 180
 REPEATED_FAILURES = 3
 HISTORY_SIZE = 10
+DEBUG_LOG_SIZE = 1000
 
 
 @dataclass
@@ -143,7 +145,6 @@ class Controller:
             raw_ctx,
             absent=self.absent,
             house_enabled=self.state.house_enabled,
-            default_action=self.settings.default_action,
             triggered=triggered,
             pauses=self.state.pauses,
         )
@@ -190,9 +191,35 @@ class Controller:
             self.save_state()
         return decisions
 
+    # ----------------------------------------------------------------------- debug
+
+    def trace(self, what: str, cover_id: str | None = None, **data: Any) -> None:
+        """One line for the debug log: in the HA log (debug level) and in the diagnostics download."""
+        cover = self.model.covers.get(cover_id) if cover_id else None
+        parts = [what]
+        if cover_id:
+            parts.append(f"cover={cover.entity if cover else cover_id}")
+        parts.extend(f"{key}={value}" for key, value in data.items())
+        line = " ".join(parts)
+        _LOGGER.debug(line)
+        self.state.debug_log.append(f"{self.host.now().isoformat(timespec='seconds')} {line}")
+        del self.state.debug_log[:-DEBUG_LOG_SIZE]
+
+    def _trace_decision(self, cover_id: str, decision: Decision) -> None:
+        cover = self.model.covers[cover_id]
+        info = self.host.cover_info(cover.entity)
+        chain = ",".join(f"{e.plan_name}[{e.priority}]:{e.outcome}/{e.detail}" for e in decision.chain)
+        self.trace(
+            "decision", cover_id, kind=decision.kind.value, target=decision.position,
+            plan=decision.plan_name or "default", current=info.position if info else "unavailable",
+            last_target=self.state.last_targets.get(cover_id, "none"), day_type=self.day_type.value,
+            chain=f"[{chain}]",
+        )  # fmt: skip
+
     # --------------------------------------------------------------------- history
 
     def _log(self, cover_id: str, event: str, **data: Any) -> None:
+        self.trace(event, cover_id, **data)
         entries = self.state.history.setdefault(cover_id, [])
         entries.append({"at": self.host.now().isoformat(), "event": event, **data})
         del entries[:-HISTORY_SIZE]
@@ -203,6 +230,7 @@ class Controller:
         if self.state.signatures.get(cover_id) == signature:
             return False
         self.state.signatures[cover_id] = signature
+        self._trace_decision(cover_id, decision)
         return True
 
     def next_change(self, cover_id: str) -> dict[str, Any] | None:
@@ -213,17 +241,18 @@ class Controller:
             return None
         base = self._preview_context()
         unpredictable = {p.id: False for p in self.model.plans.values() if isinstance(p, (SunPlan, ProtectionPlan))}
-        base = replace(base, triggered=unpredictable, default_action=self.settings.default_action)
+        base = replace(base, triggered=unpredictable)
         plans, _ = effective_plans(cover, self.model)
         moments: set[datetime] = set()
         for effective in plans:
             window = next_window(effective.plan, base)
             if window is None:
                 continue
-            moments.update(window)
-            later = next_window(effective.plan, replace(base, now=window[1]))
+            closes = window[1] or open_until(window[0])
+            moments.update((window[0], closes))
+            later = next_window(effective.plan, replace(base, now=closes))
             if later is not None:
-                moments.update(later)
+                moments.update((later[0], later[1] or open_until(later[0])))
 
         def key(decision: Decision) -> tuple:
             return (decision.kind, decision.position, decision.plan_id)
@@ -231,6 +260,9 @@ class Controller:
         current = key(resolve(cover, self.model, base))
         for moment in sorted(m for m in moments if m > base.now):
             decision = resolve(cover, self.model, replace(base, now=moment))
+            if decision.kind is DecisionKind.KEEP:
+                current = key(decision)  # nothing happens here, but what follows is a change again
+                continue
             if key(decision) != current:
                 return {
                     "at": moment.isoformat(),
@@ -293,6 +325,7 @@ class Controller:
             if command.delay_s <= 0:
                 await self._issue(cover_id, command.position, reason)
             else:
+                self.trace("drive_scheduled", cover_id, target=command.position, delay_s=round(command.delay_s, 1))
                 self._pending[cover_id] = self.host.call_later(
                     command.delay_s, self._delayed(cover_id, command.position, reason)
                 )
@@ -350,6 +383,7 @@ class Controller:
             return
         self._awaiting_check.pop(cover_id, None)
         actual = info.position if info else None
+        self.trace("position_check", cover_id, target=target, actual=actual, ok=check_position(target, actual))
         if check_position(target, actual):
             self.failures[cover_id] = 0
             self.last_move[cover_id] = "ok"
@@ -374,6 +408,12 @@ class Controller:
             return
         previous = self._positions.get(cover_id)
         self._positions[cover_id] = position
+        if position != previous:
+            expected_now = self._expected.get(cover_id)
+            self.trace(
+                "cover_state", cover_id, previous=previous, position=position, moving=moving,
+                expected=expected_now.target if expected_now else None,
+            )  # fmt: skip
         if cover_id in self.state.pauses:
             return
         now = self.host.now()
@@ -453,6 +493,7 @@ class Controller:
         self.request_refresh()
 
     def set_holidays(self, holidays: list[tuple[date, date, str]], fetched: datetime) -> None:
+        self.trace("holidays_loaded", periods=len(holidays))
         self.state.holidays = holidays
         self.state.holidays_fetched = fetched
         self.save_state()
@@ -460,6 +501,7 @@ class Controller:
 
     def replace_model(self, model: Model) -> None:
         self.model = model
+        self.trace("model_saved", covers=len(model.covers), plans=len(model.plans), assignments=len(model.assignments))
         for store in (
             self.state.last_targets, self.state.pauses, self.state.cover_enabled,
             self.state.history, self.state.signatures,
@@ -504,8 +546,8 @@ class Controller:
         for plan_id, (start, end) in self.next_windows().items():
             plans[plan_id] = {
                 "start": start.isoformat(),
-                "end": end.isoformat(),
-                "active": start <= ctx.now < end,
+                "end": end.isoformat() if end else None,
+                "active": start <= ctx.now < (end or open_until(start)),
                 "start_day_type": ctx.day_types.day_type(start.date()).value,
             }
         return {"date": day.isoformat(), "day_type": ctx.day_types.day_type(day).value, "sun": events, "plans": plans}

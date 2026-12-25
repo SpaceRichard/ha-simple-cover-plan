@@ -7,7 +7,7 @@ from typing import Any
 import voluptuous as vol
 
 from .const import STATE_CODES
-from .state import DEFAULT_ACTIONS, PAUSE_DURATION, PAUSE_PLAN_CHANGE, POSITION_STEPS
+from .state import PAUSE_DURATION, PAUSE_PLAN_CHANGE, POSITION_STEPS
 
 DAY_ENTRY_TYPES = ["public_holiday", "special_day"]
 
@@ -20,7 +20,6 @@ DEFAULT_OPTIONS: dict[str, Any] = {
     "holiday_source": "none",
     "weekend_days": [5, 6],
     "day_entries": [],
-    "default_action": "open",
     "position_step": 10,
 }
 
@@ -49,7 +48,6 @@ OPTIONS_SCHEMA = vol.Schema(
         vol.Optional("holiday_state"): vol.Any(None, "", vol.In(STATE_CODES)),
         vol.Optional("weekend_days"): vol.All([vol.All(int, vol.Range(min=0, max=6))], vol.Length(max=7)),
         vol.Optional("day_entries"): [DAY_ENTRY_SCHEMA],
-        vol.Optional("default_action"): vol.In(list(DEFAULT_ACTIONS)),
         vol.Optional("position_step"): vol.In(list(POSITION_STEPS)),
     }
 )

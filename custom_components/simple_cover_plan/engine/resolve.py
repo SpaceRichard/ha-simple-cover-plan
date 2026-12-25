@@ -18,7 +18,7 @@ class DecisionKind(StrEnum):
     HOLD = "hold"  # the cover stays where it is
     PAUSED = "paused"
     OFF = "off"  # automation disabled
-    KEEP = "keep"  # no plan wants anything and the default is to keep the position
+    KEEP = "keep"  # a schedule without an end action: leave the cover where it is
 
 
 @dataclass(frozen=True)
@@ -48,7 +48,7 @@ class Decision:
     limits: Limits = Limits()
     chain: tuple[ChainEntry, ...] = ()
     pause_expired: bool = False
-    # plan, default, default_keep, hold, paused, house_disabled or cover_disabled
+    # plan, default, plan_keep, hold, paused, house_disabled or cover_disabled
     reason: str = "default"
 
 
@@ -96,6 +96,11 @@ def _core(cover: Cover, plans: list[EffectivePlan], ctx: Context, paused: bool) 
             ChainEntry(e.plan.id, e.plan.name, e.priority, "overruled", plan.name) for e in plans[index + 1 :]
         )
         immediate = isinstance(plan, ProtectionPlan)
+        if outcome.kind == "keep":
+            return Decision(
+                DecisionKind.KEEP, None, plan.id, plan.name, effective.priority,
+                effective.target, chain=tuple(chain) + rest, reason="plan_keep",
+            )  # fmt: skip
         if outcome.kind == "hold":
             return Decision(
                 DecisionKind.HOLD, None, plan.id, plan.name, effective.priority,
@@ -110,8 +115,6 @@ def _core(cover: Cover, plans: list[EffectivePlan], ctx: Context, paused: bool) 
     if paused:
         return Decision(DecisionKind.PAUSED, chain=tuple(chain), reason="paused")
     limits = merge_limits(limit_outcomes)
-    if ctx.default_action == "keep":
-        return Decision(DecisionKind.KEEP, limits=limits, chain=tuple(chain), reason="default_keep")
     return Decision(
         DecisionKind.POSITION, apply_limits(DEFAULT_POSITION, limits), limits=limits,
         chain=tuple(chain), reason="default",

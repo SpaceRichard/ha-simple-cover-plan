@@ -776,7 +776,7 @@ test("status: house switch, group pause, off and on, next start in the explanati
   assert.equal(calls.services.at(-1).service, "resume");
 });
 
-test("settings: presence state, default action, position step and two-line entries", async () => {
+test("settings: presence state, position step and two-line entries", async () => {
   const settings = baseSettings();
   settings.options.presence_entity = "input_boolean.home";
   const { panel, calls } = setup({ settings, states: { "input_boolean.home": { state: "on", attributes: {} } } });
@@ -784,7 +784,6 @@ test("settings: presence state, default action, position step and two-line entri
   tab(panel, "settings");
   assert.equal($(panel, "[data-presence-state]").textContent, "Current state: on");
   assert.match($(panel, "main").textContent, /Counts as present: home, on/);
-  change($(panel, '[data-path="s.default_action"]'), "keep");
   change($(panel, '[data-path="s.position_step"]'), "5");
   click(panel, "add-entry", { type: "public_holiday" });
   const rows = $$(panel, ".entry .row");
@@ -792,7 +791,8 @@ test("settings: presence state, default action, position step and two-line entri
   assert.ok(rows[0].querySelector('[data-path="s.day_entries.0.name"]'));
   assert.ok(rows[1].querySelector('[data-path="s.day_entries.0.month"]'));
   await panel.saveNow();
-  assert.deepEqual([lastSettings(calls).default_action, lastSettings(calls).position_step], ["keep", 5]);
+  assert.equal(lastSettings(calls).position_step, 5);
+  assert.ok(!$(panel, '[data-path="s.default_action"]'));
 });
 
 test("priorities start at the default value and a new plan with the same priority goes below", async () => {
@@ -836,4 +836,19 @@ test("status shows what comes next and what happened", async () => {
   await tick(10);
   assert.match($(panel, "main").textContent, /What comes next.*07:00: 100 %/);
   assert.match($(panel, "main").textContent, /not moved, already at 0 % \(Night\)/);
+});
+
+test("schedule end offers “No action”, only there, and saves it as null", async () => {
+  const { panel, calls } = setup();
+  await tick(10);
+  tab(panel, "plans");
+  const select = (edge) => $(panel, `select[data-path="plans.0.rows.workday.${edge}"]`);
+  assert.ok(![...select("start").options].some((o) => o.value === "none"));
+  change(select("end"), "none");
+  assert.match($(panel, "main").textContent, /Nothing happens at the end/);
+  await panel.saveNow();
+  assert.equal(lastSaved(calls).plans[0].rows.workday.end, null);
+  change(select("end"), "time");
+  await panel.saveNow();
+  assert.deepEqual(lastSaved(calls).plans[0].rows.workday.end, { time: "19:00" });
 });

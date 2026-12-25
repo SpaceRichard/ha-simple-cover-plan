@@ -82,11 +82,12 @@ def condition_from_dict(data: dict[str, Any]) -> Condition:
 
 
 def _row_to_dict(row: TimeRow) -> dict[str, Any]:
-    return {"start": timespec_to_dict(row.start), "end": timespec_to_dict(row.end)}
+    return {"start": timespec_to_dict(row.start), "end": timespec_to_dict(row.end) if row.end else None}
 
 
 def _row_from_dict(data: dict[str, Any]) -> TimeRow:
-    return TimeRow(timespec_from_dict(data["start"]), timespec_from_dict(data["end"]))
+    end = data["end"]
+    return TimeRow(timespec_from_dict(data["start"]), timespec_from_dict(end) if end else None)
 
 
 def _md(value: tuple[int, int]) -> list[int]:
