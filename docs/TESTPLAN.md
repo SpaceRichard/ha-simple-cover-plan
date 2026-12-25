@@ -1,0 +1,20 @@
+# Test-Checkliste (echtes System)
+
+Vorher: Backup. Ordner ersetzen, Home Assistant neu starten, Browser hart neu laden.
+Zum Start zwei bis drei Rollläden und ein Zeitplan am Haus.
+
+- [ ] Panel „Cover Plan“ lädt (Desktop und Handy), Icons und Spalten passen
+- [ ] Beim Einrichten fährt nichts
+- [ ] Zeitplan schließt und öffnet zur Zeit; „Nächster Start“ stimmt
+- [ ] Fahrabstand in der Gruppe
+- [ ] Sonnenereignis mit Versatz; Zufallszeit liegt im Bereich
+- [ ] Taster/Handfahrt wird erkannt (Status: pausiert); eigene Fahrten lösen keine Pause aus
+- [ ] Gruppe Pausieren, Aus, An; Haus-Schalter
+- [ ] Sonnenschutz fest und berechnet; „Nächste Freigabe“ plausibel
+- [ ] Schutzplan (Sturm: Position, Frost: Begrenzung)
+- [ ] „Position beibehalten“: morgens öffnet nichts, abends schließt er wieder
+- [ ] Schulferien laden, Tabelle erscheint
+- [ ] Neustart von Home Assistant: keine unerwartete Fahrt, Pausen bleiben
+
+Bei Fehlern melden: Reiter, Schritte, Meldung; bei Fahrverhalten die Attribute `chain` und `reason`
+des Sensors „Entscheidung“ oder den Diagnose-Download der Integration.

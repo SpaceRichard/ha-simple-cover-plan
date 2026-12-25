@@ -1,0 +1,86 @@
+"""Runtime state and settings of the controller."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from typing import Any
+
+from .engine.pause import Pause
+
+PAUSE_PLAN_CHANGE = "plan_change"
+PAUSE_DURATION = "duration"
+
+PRESENT_STATES = frozenset({"home", "on"})
+ABSENT_STATES = frozenset({"not_home", "away", "off"})
+
+DEFAULT_ACTIONS = ("open", "keep")
+POSITION_STEPS = (1, 5, 10)
+
+
+@dataclass
+class Settings:
+    pause_mode: str = PAUSE_PLAN_CHANGE
+    pause_minutes: int = 60
+    check_enabled: bool = True
+    check_delay_s: int = 60
+    presence_entity: str | None = None
+    away_delay_min: int = 30
+    holiday_source: str = "none"  # none or api
+    holiday_state: str | None = None  # state code for the API, for example BY
+    weekend_days: list[int] = field(default_factory=lambda: [5, 6])  # Monday = 0
+    day_entries: list[dict] = field(default_factory=list)  # public holidays and special days by date
+    default_action: str = "open"  # what to do when no plan wants anything: open or keep
+    position_step: int = 10  # panel only: steps of the position choices
+
+    @classmethod
+    def from_options(cls, options: Mapping[str, Any]) -> Settings:
+        known = {name for name in cls.__dataclass_fields__}
+        settings = cls(**{key: value for key, value in options.items() if key in known})
+        if settings.holiday_source not in ("none", "api"):
+            settings.holiday_source = "none"  # the calendar source was removed
+        if settings.default_action not in DEFAULT_ACTIONS:
+            settings.default_action = "open"
+        return settings
+
+
+@dataclass
+class RuntimeState:
+    house_enabled: bool = True
+    cover_enabled: dict[str, bool] = field(default_factory=dict)
+    pauses: dict[str, Pause] = field(default_factory=dict)
+    # Last target we drove to. None: no known target (for example after the default "keep").
+    last_targets: dict[str, int | None] = field(default_factory=dict)
+    special_days: set[date] = field(default_factory=set)
+    holidays: list[tuple[date, date, str]] = field(default_factory=list)  # start, end, name
+    holidays_fetched: datetime | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "house_enabled": self.house_enabled,
+            "cover_enabled": self.cover_enabled,
+            "pauses": {key: pause.to_dict() for key, pause in self.pauses.items()},
+            "last_targets": self.last_targets,
+            "special_days": sorted(day.isoformat() for day in self.special_days),
+            "holidays": [[start.isoformat(), end.isoformat(), name] for start, end, name in self.holidays],
+            "holidays_fetched": self.holidays_fetched.isoformat() if self.holidays_fetched else None,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any] | None) -> RuntimeState:
+        if not data:
+            return cls()
+        fetched = data.get("holidays_fetched")
+        return cls(
+            house_enabled=bool(data.get("house_enabled", True)),
+            cover_enabled=dict(data.get("cover_enabled", {})),
+            pauses={key: Pause.from_dict(value) for key, value in data.get("pauses", {}).items()},
+            last_targets={key: (None if value is None else int(value)) for key, value in data.get("last_targets", {}).items()},
+            special_days={date.fromisoformat(day) for day in data.get("special_days", [])},
+            holidays=[
+                (date.fromisoformat(item[0]), date.fromisoformat(item[1]), item[2] if len(item) > 2 else "")
+                for item in data.get("holidays", [])
+            ],
+            holidays_fetched=datetime.fromisoformat(fetched) if fetched else None,
+        )

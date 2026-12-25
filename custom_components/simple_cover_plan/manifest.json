@@ -1,0 +1,22 @@
+{
+  "domain": "simple_cover_plan",
+  "name": "SimpleCoverPlan",
+  "codeowners": [
+    "@SpaceRichard"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http",
+    "panel_custom",
+    "sun",
+    "websocket_api"
+  ],
+  "documentation": "https://github.com/SpaceRichard/ha-simple-cover-plan",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/SpaceRichard/ha-simple-cover-plan/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.4.0"
+}

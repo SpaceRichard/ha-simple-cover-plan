@@ -1,0 +1,213 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "SimpleCoverPlan",
+        "description": "Control covers with plans. Covers, groups and plans are configured in the SimpleCoverPlan panel. Settings are in the integration options."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Only one instance is supported.",
+      "already_configured": "Already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "SimpleCoverPlan options",
+        "menu_options": {
+          "general": "General",
+          "holidays": "School holidays and public holidays",
+          "presence": "Presence"
+        }
+      },
+      "general": {
+        "title": "General",
+        "data": {
+          "pause_mode": "Pause after a manual move",
+          "pause_minutes": "Pause duration",
+          "check_enabled": "Check position after a move",
+          "check_delay_s": "Check delay"
+        },
+        "data_description": {
+          "pause_mode": "Until the next plan change, or for a fixed duration.",
+          "pause_minutes": "Only used for a fixed duration.",
+          "check_delay_s": "Seconds after a drive command."
+        }
+      },
+      "holidays": {
+        "title": "School holidays and public holidays",
+        "description": "Optional. The school holidays API sends only the state code.",
+        "data": {
+          "holiday_source": "School holidays source",
+          "holiday_state": "Federal state (API)"
+        }
+      },
+      "presence": {
+        "title": "Presence",
+        "description": "Optional. When nobody is home, schedules can use their away row.",
+        "data": {
+          "presence_entity": "Presence entity",
+          "away_delay_min": "Away delay"
+        },
+        "data_description": {
+          "away_delay_min": "Minutes before the house counts as away."
+        }
+      }
+    }
+  },
+  "selector": {
+    "pause_mode": {
+      "options": {
+        "plan_change": "Until the next plan change",
+        "duration": "For a fixed duration"
+      }
+    },
+    "holiday_source": {
+      "options": {
+        "none": "None",
+        "api": "School holidays API"
+      }
+    },
+    "holiday_state": {
+      "options": {
+        "BW": "Baden-Württemberg",
+        "BY": "Bavaria",
+        "BE": "Berlin",
+        "BB": "Brandenburg",
+        "HB": "Bremen",
+        "HH": "Hamburg",
+        "HE": "Hesse",
+        "MV": "Mecklenburg-Vorpommern",
+        "NI": "Lower Saxony",
+        "NW": "North Rhine-Westphalia",
+        "RP": "Rhineland-Palatinate",
+        "SL": "Saarland",
+        "SN": "Saxony",
+        "ST": "Saxony-Anhalt",
+        "SH": "Schleswig-Holstein",
+        "TH": "Thuringia"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "decision": {
+        "name": "Decision"
+      },
+      "day_type": {
+        "name": "Day type",
+        "state": {
+          "away": "Away",
+          "special_day": "Special day",
+          "school_holidays": "School holidays",
+          "public_holiday": "Public holiday",
+          "weekend": "Weekend",
+          "workday": "Workday"
+        }
+      }
+    },
+    "switch": {
+      "automation": {
+        "name": "Automation"
+      }
+    },
+    "binary_sensor": {
+      "sun_released": {
+        "name": "Sun protection released"
+      }
+    }
+  },
+  "issues": {
+    "holidays_unavailable": {
+      "title": "School holidays unavailable",
+      "description": "The school holiday source is enabled but no data could be loaded. Schedules run without school holidays. Check the source in the integration options."
+    },
+    "missing_cover": {
+      "title": "Cover not found",
+      "description": "{cover} ({entity}) does not exist any more. Update the cover in the SimpleCoverPlan panel."
+    },
+    "move_failed": {
+      "title": "Cover does not reach its position",
+      "description": "{cover} ({entity}) did not reach the target position several times in a row. Check the device."
+    }
+  },
+  "services": {
+    "pause": {
+      "name": "Pause",
+      "description": "Pause the automation for covers, a group or all covers.",
+      "fields": {
+        "entity_id": {
+          "name": "Covers",
+          "description": "Cover entities."
+        },
+        "group": {
+          "name": "Group",
+          "description": "Group id."
+        },
+        "all": {
+          "name": "All covers",
+          "description": "Pause every cover."
+        },
+        "minutes": {
+          "name": "Minutes",
+          "description": "Fixed duration. If empty, the pause lasts until the next plan change."
+        },
+        "until_plan_change": {
+          "name": "Until plan change",
+          "description": "With no duration: end at the next plan change, or stay paused until resumed if turned off."
+        }
+      }
+    },
+    "resume": {
+      "name": "Resume",
+      "description": "End a pause.",
+      "fields": {
+        "entity_id": {
+          "name": "Covers",
+          "description": "Cover entities."
+        },
+        "group": {
+          "name": "Group",
+          "description": "Group id."
+        },
+        "all": {
+          "name": "All covers",
+          "description": "Resume every cover."
+        }
+      }
+    },
+    "refresh_holidays": {
+      "name": "Refresh school holidays",
+      "description": "Load school holidays from the configured source now."
+    },
+    "set_special_day": {
+      "name": "Set special day",
+      "description": "Mark a date as special day, or remove the mark.",
+      "fields": {
+        "date": {
+          "name": "Date",
+          "description": "The day."
+        },
+        "enabled": {
+          "name": "Enabled",
+          "description": "Turn the special day on or off."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "SimpleCoverPlan is not loaded."
+    },
+    "unknown_cover": {
+      "message": "{entity} is not controlled by SimpleCoverPlan."
+    },
+    "unknown_group": {
+      "message": "Unknown group {group}."
+    },
+    "no_target": {
+      "message": "Select covers, a group or all covers."
+    }
+  }
+}

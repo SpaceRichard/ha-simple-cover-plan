@@ -1,0 +1,43 @@
+"""Sun protection: blind position from sun position and window geometry."""
+
+from __future__ import annotations
+
+import math
+
+from .compass import bearing
+from .models import Cover
+
+
+def angle_diff(a: float, b: float) -> float:
+    """Smallest signed difference a - b in degrees, in the range (-180, 180]."""
+    return ((a - b + 180.0) % 360.0) - 180.0
+
+
+def sun_in_view(cover: Cover, azimuth: float, elevation: float, min_elevation: float = 3.0) -> bool:
+    """Does the sun shine onto the window (inside the view range and above the minimum height)?"""
+    if cover.orientation is None or elevation < min_elevation:
+        return False
+    delta = abs(angle_diff(azimuth, bearing(cover.orientation)))
+    return delta <= cover.view_range and delta < 90.0
+
+
+def shading_position(
+    cover: Cover, azimuth: float, elevation: float, min_elevation: float = 3.0, min_position: int = 0
+) -> int | None:
+    """Return the position in percent (0 closed, 100 open) or None if no shading is needed.
+
+    The lower edge of the blind sits at h = depth * tan(elevation) / cos(delta), where delta is the
+    azimuth difference between sun and window. The position is h mapped onto the window height. The
+    result is never below the plan's or the cover's minimum position.
+    """
+    if not sun_in_view(cover, azimuth, elevation, min_elevation):
+        return None
+    span = cover.window_top - cover.window_bottom
+    if span <= 0:
+        return None
+    delta = angle_diff(azimuth, bearing(cover.orientation or "N"))
+    edge = cover.depth * math.tan(math.radians(elevation)) / math.cos(math.radians(delta))
+    percent = round((edge - cover.window_bottom) / span * 100.0)
+    if percent >= 100:
+        return None
+    return int(max(percent, cover.min_position, min_position, 0))

@@ -1,0 +1,47 @@
+# SimpleCoverPlan – Konzept (kompakt, Stand 3e)
+
+Kompakte Fassung des Konzeptdokuments, passend zum Code 0.4.0.
+
+## Leitsatz
+**Simple.** Funktionen dürfen dazukommen, die Lösung darf funktionaler werden, nie komplexer.
+Vier Bausteine (Rollladen, Gruppe, Plan, Zuweisung). Jede Einstellung hat genau einen Ort.
+Gute Standardwerte. Jede Entscheidung ist erklärbar. Neue Konzepte kommen nicht rein.
+
+## Bausteine
+- **Rollladen:** Cover-Entity mit Positionsangabe, Ausrichtung (16 Richtungen), Sichtfeld (±75°),
+  Fensterhöhe unten/oben, Einfallstiefe, Mindestposition, Mindeständerung. 0 % = zu, 100 % = offen.
+- **Gruppe:** Mitglieder mit Fahrreihenfolge, Abstand, Zufallsversatz.
+- **Plan:** Zeitplan, Sonnenschutz (Steuerung); Sonderplan, Schutzplan (Zusätze).
+- **Zuweisung:** Plan an Haus, Gruppe oder Rollladen, mit Priorität.
+
+## Pläne
+- **Zeitplan:** Fenster je Tagestyp und eine Position. Zeiten fest oder Sonnenereignis (±60 min),
+  optional Zufall (±120 min, pro Tag fest), „nicht früher/später als“.
+- **Sonnenschutz:** Saison und Bedingungen als Freigabe; Position berechnet oder fest; Sonne muss im
+  Sichtfeld stehen; höchste Mindestposition gewinnt.
+- **Sonderplan:** Zeitplan für einen wiederkehrenden Datumsbereich.
+- **Schutzplan:** Bedingungen; Wirkung Position, Sperre oder Begrenzung; Haltezeit.
+- **Bedingung:** Sensor, `= ≠ < ≤ > ≥`, Wert; alle (UND) oder eine (ODER).
+
+## Auflösung
+1. Alle Zuweisungen von Haus, Gruppen und Rollladen sammeln.
+2. Zeitplan und Sonnenschutz: je ein Platz, die spezifischste Zuweisung gewinnt.
+3. Nach Priorität (Schutz 80–100, Sonderplan 60, Zeitplan 40, Sonnenschutz 20) fragen; der erste
+   Plan mit Meinung gewinnt. Begrenzungen gelten für Pläne mit niedrigerer Priorität.
+4. Sonst Standard: öffnen oder Position beibehalten.
+
+## Tagestyp
+Abwesend > Sondertag > Ferien > Feiertag > Wochenende > Werktag. Definiert im Reiter Einstellungen.
+
+## Fahren und Pause
+- Beim ersten Sehen fährt nichts. Gefahren wird nur bei geändertem Soll.
+- Manuelle Fahrt: Pause bis zum nächsten Planwechsel oder für eine Dauer.
+- Gruppe „Aus“: Pause bis Widerruf. Schutzpläne mit „durchbricht die Pause“ greifen trotzdem.
+- Eine Minute nach der Fahrt wird die Position geprüft; kein automatischer Wiederholversuch.
+
+## Schulferien (optional)
+`https://schulferien-api.de/api/v2/{Jahr}?states={Land}`, wöchentlich oder manuell. Nur der Datumsteil zählt.
+
+## Offen
+Velux/Dachfenster (Kommando-Antrieb), vordefinierte Feiertage, „ausgelöst ja/nein“ beim Schutzplan,
+Ziehen statt Pfeiltasten, Test an echten Geräten, hassfest und HACS.

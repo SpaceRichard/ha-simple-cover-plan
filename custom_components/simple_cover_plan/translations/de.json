@@ -1,0 +1,213 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "SimpleCoverPlan",
+        "description": "Rollläden über Pläne steuern. Rollläden, Gruppen und Pläne werden im Panel von SimpleCoverPlan eingerichtet. Einstellungen stehen in den Optionen der Integration."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Es wird nur eine Instanz unterstützt.",
+      "already_configured": "Bereits eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Optionen von SimpleCoverPlan",
+        "menu_options": {
+          "general": "Allgemein",
+          "holidays": "Schulferien und Feiertage",
+          "presence": "Anwesenheit"
+        }
+      },
+      "general": {
+        "title": "Allgemein",
+        "data": {
+          "pause_mode": "Pause nach manueller Fahrt",
+          "pause_minutes": "Dauer der Pause",
+          "check_enabled": "Position nach Fahrt prüfen",
+          "check_delay_s": "Wartezeit der Prüfung"
+        },
+        "data_description": {
+          "pause_mode": "Bis zum nächsten Planwechsel oder für eine feste Dauer.",
+          "pause_minutes": "Nur bei fester Dauer.",
+          "check_delay_s": "Sekunden nach dem Fahrbefehl."
+        }
+      },
+      "holidays": {
+        "title": "Schulferien und Feiertage",
+        "description": "Optional. Die Schulferien-API erhält nur das Bundesland-Kürzel.",
+        "data": {
+          "holiday_source": "Quelle für Schulferien",
+          "holiday_state": "Bundesland (API)"
+        }
+      },
+      "presence": {
+        "title": "Anwesenheit",
+        "description": "Optional. Ist niemand zu Hause, können Zeitpläne ihre Zeile für Abwesend nutzen.",
+        "data": {
+          "presence_entity": "Anwesenheits-Entity",
+          "away_delay_min": "Karenzzeit"
+        },
+        "data_description": {
+          "away_delay_min": "Minuten, bis das Haus als abwesend gilt."
+        }
+      }
+    }
+  },
+  "selector": {
+    "pause_mode": {
+      "options": {
+        "plan_change": "Bis zum nächsten Planwechsel",
+        "duration": "Für eine feste Dauer"
+      }
+    },
+    "holiday_source": {
+      "options": {
+        "none": "Keine",
+        "api": "Schulferien-API"
+      }
+    },
+    "holiday_state": {
+      "options": {
+        "BW": "Baden-Württemberg",
+        "BY": "Bayern",
+        "BE": "Berlin",
+        "BB": "Brandenburg",
+        "HB": "Bremen",
+        "HH": "Hamburg",
+        "HE": "Hessen",
+        "MV": "Mecklenburg-Vorpommern",
+        "NI": "Niedersachsen",
+        "NW": "Nordrhein-Westfalen",
+        "RP": "Rheinland-Pfalz",
+        "SL": "Saarland",
+        "SN": "Sachsen",
+        "ST": "Sachsen-Anhalt",
+        "SH": "Schleswig-Holstein",
+        "TH": "Thüringen"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "decision": {
+        "name": "Entscheidung"
+      },
+      "day_type": {
+        "name": "Tagestyp",
+        "state": {
+          "away": "Abwesend",
+          "special_day": "Sondertag",
+          "school_holidays": "Ferien",
+          "public_holiday": "Feiertag",
+          "weekend": "Wochenende",
+          "workday": "Werktag"
+        }
+      }
+    },
+    "switch": {
+      "automation": {
+        "name": "Automatik"
+      }
+    },
+    "binary_sensor": {
+      "sun_released": {
+        "name": "Sonnenschutz freigegeben"
+      }
+    }
+  },
+  "issues": {
+    "holidays_unavailable": {
+      "title": "Schulferien nicht verfügbar",
+      "description": "Die Quelle für Schulferien ist aktiviert, es konnten aber keine Daten geladen werden. Zeitpläne laufen ohne Schulferien. Prüfe die Quelle in den Optionen der Integration."
+    },
+    "missing_cover": {
+      "title": "Rollladen nicht gefunden",
+      "description": "{cover} ({entity}) existiert nicht mehr. Passe den Rollladen im Panel von SimpleCoverPlan an."
+    },
+    "move_failed": {
+      "title": "Rollladen erreicht seine Position nicht",
+      "description": "{cover} ({entity}) hat die Zielposition mehrfach hintereinander nicht erreicht. Prüfe das Gerät."
+    }
+  },
+  "services": {
+    "pause": {
+      "name": "Pause",
+      "description": "Pausiert die Automatik für Rollläden, eine Gruppe oder alle Rollläden.",
+      "fields": {
+        "entity_id": {
+          "name": "Rollläden",
+          "description": "Cover-Entities."
+        },
+        "group": {
+          "name": "Gruppe",
+          "description": "ID der Gruppe."
+        },
+        "all": {
+          "name": "Alle Rollläden",
+          "description": "Alle Rollläden pausieren."
+        },
+        "minutes": {
+          "name": "Minuten",
+          "description": "Feste Dauer. Ohne Angabe dauert die Pause bis zum nächsten Planwechsel."
+        },
+        "until_plan_change": {
+          "name": "Bis zum Planwechsel",
+          "description": "Ohne Dauer: Ende beim nächsten Planwechsel, oder pausiert bis zum Fortsetzen, wenn ausgeschaltet."
+        }
+      }
+    },
+    "resume": {
+      "name": "Fortsetzen",
+      "description": "Beendet eine Pause.",
+      "fields": {
+        "entity_id": {
+          "name": "Rollläden",
+          "description": "Cover-Entities."
+        },
+        "group": {
+          "name": "Gruppe",
+          "description": "ID der Gruppe."
+        },
+        "all": {
+          "name": "Alle Rollläden",
+          "description": "Alle Rollläden fortsetzen."
+        }
+      }
+    },
+    "refresh_holidays": {
+      "name": "Schulferien aktualisieren",
+      "description": "Lädt die Schulferien jetzt aus der eingestellten Quelle."
+    },
+    "set_special_day": {
+      "name": "Sondertag setzen",
+      "description": "Markiert ein Datum als Sondertag oder hebt die Markierung auf.",
+      "fields": {
+        "date": {
+          "name": "Datum",
+          "description": "Der Tag."
+        },
+        "enabled": {
+          "name": "Aktiv",
+          "description": "Sondertag ein- oder ausschalten."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "SimpleCoverPlan ist nicht geladen."
+    },
+    "unknown_cover": {
+      "message": "{entity} wird nicht von SimpleCoverPlan gesteuert."
+    },
+    "unknown_group": {
+      "message": "Unbekannte Gruppe {group}."
+    },
+    "no_target": {
+      "message": "Wähle Rollläden, eine Gruppe oder alle Rollläden."
+    }
+  }
+}

@@ -1,0 +1,185 @@
+"""WebSocket API for the configuration panel (admin only)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from datetime import date
+
+import voluptuous as vol
+from homeassistant.components import websocket_api
+from homeassistant.core import HomeAssistant, callback
+
+from .engine import effective_plans, model_from_dict, model_to_dict
+from .engine.serialization import plan_to_dict
+from .const import STATE_CODES
+from .services import get_coordinator
+from .settings_schema import DEFAULT_OPTIONS, clean_options, normalize_options
+
+
+def controller_today(coordinator) -> date:
+    return coordinator.controller.host.now().date()
+
+
+@callback
+def async_setup_ws_api(hass: HomeAssistant) -> None:
+    websocket_api.async_register_command(hass, ws_get_model)
+    websocket_api.async_register_command(hass, ws_save_model)
+    websocket_api.async_register_command(hass, ws_get_status)
+    websocket_api.async_register_command(hass, ws_effective)
+    websocket_api.async_register_command(hass, ws_get_settings)
+    websocket_api.async_register_command(hass, ws_save_settings)
+    websocket_api.async_register_command(hass, ws_preview)
+    websocket_api.async_register_command(hass, ws_set_house)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "simple_cover_plan/model/get"})
+@websocket_api.require_admin
+@callback
+def ws_get_model(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    coordinator = get_coordinator(hass)
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_loaded", "SimpleCoverPlan is not loaded")
+        return
+    connection.send_result(msg["id"], model_to_dict(coordinator.controller.model))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "simple_cover_plan/model/save", vol.Required("model"): dict})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_save_model(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    coordinator = get_coordinator(hass)
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_loaded", "SimpleCoverPlan is not loaded")
+        return
+    try:
+        model = model_from_dict(msg["model"])
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_model", str(err))
+        return
+    await coordinator.async_set_model(model)
+    connection.send_result(msg["id"], None)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "simple_cover_plan/status"})
+@websocket_api.require_admin
+@callback
+def ws_get_status(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    coordinator = get_coordinator(hass)
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_loaded", "SimpleCoverPlan is not loaded")
+        return
+    connection.send_result(msg["id"], coordinator.controller.status())
+
+
+@websocket_api.websocket_command({vol.Required("type"): "simple_cover_plan/effective", vol.Required("cover_id"): str})
+@websocket_api.require_admin
+@callback
+def ws_effective(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Effective plans of one cover with their origin (house, group or cover) and conflicts."""
+    coordinator = get_coordinator(hass)
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_loaded", "SimpleCoverPlan is not loaded")
+        return
+    model = coordinator.controller.model
+    cover = model.covers.get(msg["cover_id"])
+    if cover is None:
+        connection.send_error(msg["id"], "unknown_cover", "Unknown cover")
+        return
+    plans, conflicts = effective_plans(cover, model)
+    connection.send_result(
+        msg["id"],
+        {
+            "plans": [
+                {
+                    "plan_id": e.plan.id,
+                    "plan_name": e.plan.name,
+                    "plan_type": plan_to_dict(e.plan)["type"],
+                    "priority": e.priority,
+                    "target": {"kind": e.target.kind, "id": e.target.id},
+                    "assignment_id": e.assignment_id,
+                }
+                for e in plans
+            ],
+            "conflicts": [{"slot": c.slot, "assignment_ids": list(c.assignment_ids)} for c in conflicts],
+        },
+    )
+
+
+@websocket_api.websocket_command({vol.Required("type"): "simple_cover_plan/settings/get"})
+@websocket_api.require_admin
+@callback
+def ws_get_settings(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    coordinator = get_coordinator(hass)
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_loaded", "SimpleCoverPlan is not loaded")
+        return
+    state = coordinator.controller.state
+    connection.send_result(
+        msg["id"],
+        {
+            "options": DEFAULT_OPTIONS | normalize_options(dict(coordinator.config_entry.options)),
+            "state_codes": STATE_CODES,
+            "holidays": {
+                "count": len(state.holidays),
+                "fetched": state.holidays_fetched.isoformat() if state.holidays_fetched else None,
+            },
+            "holiday_list": [
+                {"name": name, "start": start.isoformat(), "end": end.isoformat()}
+                for start, end, name in sorted(state.holidays)
+                if end >= controller_today(coordinator)
+            ],
+        },
+    )
+
+
+@websocket_api.websocket_command({vol.Required("type"): "simple_cover_plan/settings/save", vol.Required("options"): dict})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_save_settings(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    coordinator = get_coordinator(hass)
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_loaded", "SimpleCoverPlan is not loaded")
+        return
+    try:
+        options = clean_options(msg["options"])
+    except vol.Invalid as err:
+        connection.send_error(msg["id"], "invalid_settings", str(err))
+        return
+    hass.config_entries.async_update_entry(coordinator.config_entry, options=options)
+    await hass.async_block_till_done()
+    connection.send_result(msg["id"], None)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "simple_cover_plan/preview", vol.Optional("date"): str})
+@websocket_api.require_admin
+@callback
+def ws_preview(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """When would each schedule or special plan act on a day (default: today)?"""
+    coordinator = get_coordinator(hass)
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_loaded", "SimpleCoverPlan is not loaded")
+        return
+    controller = coordinator.controller
+    try:
+        day = date.fromisoformat(msg["date"]) if msg.get("date") else controller.host.now().date()
+    except ValueError:
+        connection.send_error(msg["id"], "invalid_date", "Invalid date")
+        return
+    connection.send_result(msg["id"], controller.preview(day))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "simple_cover_plan/house/set", vol.Required("enabled"): bool})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_set_house(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Turn the automation of the whole house on or off (same as the house switch entity)."""
+    coordinator = get_coordinator(hass)
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_loaded", "SimpleCoverPlan is not loaded")
+        return
+    controller = coordinator.controller
+    controller.state.house_enabled = msg["enabled"]
+    controller.save_state()
+    await coordinator.async_refresh()
+    connection.send_result(msg["id"], None)

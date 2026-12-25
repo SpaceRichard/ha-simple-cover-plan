@@ -1,0 +1,475 @@
+"""Controller: orchestrates evaluation, driving, manual detection and the position check.
+
+It is independent of Home Assistant. Everything it needs from the outside goes through ``Host``.
+"""
+
+from __future__ import annotations
+
+import logging
+import random
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from datetime import date, datetime, timedelta
+from typing import Any
+
+from .engine import Context, DateRule, DayTypeResolver, Debouncer, Decision, DecisionKind, check_position, resolve
+from .engine import schedule_drives, should_drive
+from .engine.models import DayType, Model, ProtectionPlan, SunPlan
+from .engine.pause import Pause
+from .engine.plans import protection_active, sun_conditions_met
+from .engine.preview import next_window
+from .host import Host
+from .state import ABSENT_STATES, PAUSE_DURATION, PRESENT_STATES, RuntimeState, Settings
+
+_LOGGER = logging.getLogger(__name__)
+
+MOVE_TOLERANCE = 2  # percent; smaller position changes are ignored
+EXPECTATION_TIMEOUT = timedelta(minutes=5)
+CHECK_RETRY_S = 30
+CHECK_MAX_WAIT_S = 180
+REPEATED_FAILURES = 3
+
+
+@dataclass
+class _Expected:
+    target: int
+    start: float | None
+    issued: datetime
+    seen_movement: bool = False
+
+
+class Controller:
+    def __init__(
+        self,
+        host: Host,
+        model: Model,
+        settings: Settings,
+        state: RuntimeState,
+        rng: random.Random | None = None,
+    ) -> None:
+        self.host = host
+        self.model = model
+        self.settings = settings
+        self.state = state
+        self.decisions: dict[str, Decision] = {}
+        self.absent = False
+        self.last_move: dict[str, str] = {}
+        self.failures: dict[str, int] = {}
+        self.sun_released = False
+        self.day_type = DayType.WORKDAY
+        # Hooks set by the integration layer.
+        self.request_refresh: Callable[[], None] = lambda: None
+        self.save_state: Callable[[], None] = lambda: None
+        self._rng = rng or random.Random()
+        self._debouncers: dict[str, tuple[tuple, Debouncer]] = {}
+        self._away_debouncer: Debouncer | None = None
+        self._unavailable_since: dict[str, datetime] = {}
+        self._positions: dict[str, float | None] = {}
+        self._expected: dict[str, _Expected] = {}
+        self._pending: dict[str, Callable[[], None]] = {}
+        self._checks: dict[str, Callable[[], None]] = {}
+        self._awaiting_check: dict[str, int] = {}
+
+    # ------------------------------------------------------------------ evaluation
+
+    def _sensor_ids(self) -> set[str]:
+        ids: set[str] = set()
+        for plan in self.model.plans.values():
+            if isinstance(plan, (ProtectionPlan, SunPlan)):
+                ids.update(condition.sensor for condition in plan.conditions)
+        return ids
+
+    def watched_entities(self) -> set[str]:
+        """Entities whose changes should trigger a new evaluation."""
+        ids = self._sensor_ids()
+        if self.settings.presence_entity:
+            ids.add(self.settings.presence_entity)
+        return ids
+
+    def _read_sensors(self, now: datetime) -> dict[str, str | None]:
+        values: dict[str, str | None] = {}
+        for entity_id in self._sensor_ids():
+            value = self.host.sensor_state(entity_id)
+            values[entity_id] = value
+            if value is None:
+                self._unavailable_since.setdefault(entity_id, now)
+            else:
+                self._unavailable_since.pop(entity_id, None)
+        return values
+
+    def _update_absent(self, now: datetime) -> bool:
+        entity = self.settings.presence_entity
+        if not entity:
+            self._away_debouncer = None
+            return False
+        state = self.host.sensor_state(entity)
+        previous = self._away_debouncer
+        raw = previous.state if previous else False
+        if state in ABSENT_STATES:
+            raw = True
+        elif state in PRESENT_STATES:
+            raw = False
+        delay = timedelta(minutes=self.settings.away_delay_min)
+        if previous is None or previous.on_delay != delay:
+            self._away_debouncer = Debouncer(on_delay=delay, initial=previous.state if previous else False)
+        assert self._away_debouncer is not None
+        return self._away_debouncer.update(now, raw)
+
+    def _build_context(self, now: datetime) -> Context:
+        sensors = self._read_sensors(now)
+        day_types = self._day_type_resolver(now)
+        raw_ctx = Context(
+            now=now,
+            sun=self.host.sun(),
+            day_types=day_types,
+            sensors=sensors,
+            unavailable_since=dict(self._unavailable_since),
+        )
+        triggered: dict[str, bool] = {}
+        for plan in self.model.plans.values():
+            if isinstance(plan, SunPlan):
+                raw = sun_conditions_met(plan, raw_ctx)
+                params = (plan.on_delay_min, plan.hold_min)
+                triggered[plan.id] = self._debounce(plan.id, params, now, raw)
+            elif isinstance(plan, ProtectionPlan):
+                raw = protection_active(plan, raw_ctx)
+                triggered[plan.id] = self._debounce(plan.id, (0, plan.hold_min), now, raw)
+        self.sun_released = any(triggered.get(p.id) for p in self.model.plans.values() if isinstance(p, SunPlan))
+        self.absent = self._update_absent(now)
+        self.day_type = DayType.AWAY if self.absent else day_types.day_type(now.date())
+        return replace(
+            raw_ctx,
+            absent=self.absent,
+            house_enabled=self.state.house_enabled,
+            default_action=self.settings.default_action,
+            triggered=triggered,
+            pauses=self.state.pauses,
+        )
+
+    def _debounce(self, plan_id: str, params: tuple[int, int], now: datetime, raw: bool) -> bool:
+        known = self._debouncers.get(plan_id)
+        if known is None or known[0] != params:
+            initial = known[1].state if known else False
+            debouncer = Debouncer(timedelta(minutes=params[0]), timedelta(minutes=params[1]), initial)
+            self._debouncers[plan_id] = (params, debouncer)
+        return self._debouncers[plan_id][1].update(now, raw)
+
+    def _day_type_resolver(self, now: datetime) -> DayTypeResolver:
+        rules: dict[str, list[DateRule]] = {"public_holiday": [], "special_day": []}
+        for entry in self.settings.day_entries:
+            try:
+                rule = DateRule(int(entry["month"]), int(entry["day"]), entry.get("year"), entry.get("name", ""))
+            except (KeyError, TypeError, ValueError):
+                continue
+            rules.setdefault(entry.get("type", ""), []).append(rule)
+        return DayTypeResolver(
+            holidays=[(start, end) for start, end, _ in self.state.holidays],
+            special_days=self.state.special_days,
+            special_rules=rules["special_day"],
+            holiday_rules=rules["public_holiday"],
+            weekend_days=self.settings.weekend_days,
+        )
+
+    async def async_evaluate(self) -> dict[str, Decision]:
+        now = self.host.now()
+        ctx = self._build_context(now)
+        decisions: dict[str, Decision] = {}
+        changed = False
+        for cover in self.model.covers.values():
+            effective = cover if self.state.cover_enabled.get(cover.id, True) else replace(cover, enabled=False)
+            decision = resolve(effective, self.model, ctx)
+            if decision.pause_expired:
+                self.state.pauses.pop(cover.id, None)
+                changed = True
+            decisions[cover.id] = decision
+        self.decisions = decisions
+        await self._drive(decisions)
+        if changed:
+            self.save_state()
+        return decisions
+
+    # --------------------------------------------------------------------- driving
+
+    async def _drive(self, decisions: dict[str, Decision]) -> None:
+        to_drive: dict[str, Decision] = {}
+        for cover_id, decision in decisions.items():
+            if decision.kind is DecisionKind.KEEP:
+                # No known target: the next plan drives again, even to the same position. Marking the
+                # cover as seen also keeps the first real decision from being silently adopted.
+                self.state.last_targets[cover_id] = None
+                continue
+            if decision.kind is not DecisionKind.POSITION or decision.position is None:
+                continue
+            if cover_id not in self.state.last_targets:
+                # Never move on first sight: adopt the decision as the known target.
+                self.state.last_targets[cover_id] = decision.position
+                continue
+            cover = self.model.covers[cover_id]
+            info = self.host.cover_info(cover.entity)
+            if info is None:
+                continue  # cover unavailable: try again on the next evaluation
+            if should_drive(info.position, decision.position, self.state.last_targets[cover_id], cover.min_delta):
+                to_drive[cover_id] = decision
+        if not to_drive:
+            return
+        for command in schedule_drives(to_drive, self.model, self._rng):
+            cover_id = command.cover_id
+            self._cancel_pending(cover_id)
+            self.state.last_targets[cover_id] = command.position
+            reason = to_drive[cover_id].plan_id or "default"
+            if command.delay_s <= 0:
+                await self._issue(cover_id, command.position, reason)
+            else:
+                self._pending[cover_id] = self.host.call_later(
+                    command.delay_s, self._delayed(cover_id, command.position, reason)
+                )
+        self.save_state()
+
+    def _delayed(self, cover_id: str, position: int, reason: str):
+        async def run() -> None:
+            self._pending.pop(cover_id, None)
+            await self._issue(cover_id, position, reason)
+
+        return run
+
+    async def _issue(self, cover_id: str, position: int, reason: str) -> None:
+        cover = self.model.covers.get(cover_id)
+        if cover is None:
+            return
+        info = self.host.cover_info(cover.entity)
+        start = info.position if info else None
+        self._expected[cover_id] = _Expected(position, start, self.host.now())
+        await self.host.async_set_position(cover.entity, position)
+        self.host.fire_event("moved", {"cover": cover.entity, "from": start, "to": position, "reason": reason})
+        if self.settings.check_enabled:
+            self._schedule_check(cover_id, position, float(self.settings.check_delay_s), 0.0)
+
+    def _cancel_pending(self, cover_id: str) -> None:
+        cancel = self._pending.pop(cover_id, None)
+        if cancel:
+            cancel()
+
+    # ---------------------------------------------------------------- position check
+
+    def _schedule_check(self, cover_id: str, target: int, delay_s: float, waited: float) -> None:
+        previous = self._checks.pop(cover_id, None)
+        if previous:
+            previous()
+        self._awaiting_check[cover_id] = target
+
+        async def run() -> None:
+            self._checks.pop(cover_id, None)
+            await self._run_check(cover_id, target, waited + delay_s)
+
+        self._checks[cover_id] = self.host.call_later(delay_s, run)
+
+    async def _run_check(self, cover_id: str, target: int, waited: float) -> None:
+        if self._awaiting_check.get(cover_id) != target or cover_id in self.state.pauses:
+            return
+        cover = self.model.covers.get(cover_id)
+        if cover is None:
+            return
+        info = self.host.cover_info(cover.entity)
+        if info and info.moving and waited < CHECK_MAX_WAIT_S:
+            self._schedule_check(cover_id, target, CHECK_RETRY_S, waited)
+            return
+        self._awaiting_check.pop(cover_id, None)
+        actual = info.position if info else None
+        if check_position(target, actual):
+            self.failures[cover_id] = 0
+            self.last_move[cover_id] = "ok"
+        else:
+            self.failures[cover_id] = self.failures.get(cover_id, 0) + 1
+            self.last_move[cover_id] = "failed"
+            self.host.fire_event("move_failed", {"cover": cover.entity, "target": target, "actual": actual})
+        self.request_refresh()
+
+    # ------------------------------------------------------------ manual detection
+
+    def prime_positions(self) -> None:
+        """Record current positions so the first state change is not mistaken for a manual move."""
+        for cover in self.model.covers.values():
+            info = self.host.cover_info(cover.entity)
+            self._positions[cover.id] = info.position if info else None
+
+    def on_cover_state(self, cover_id: str, position: float | None, moving: bool) -> None:
+        """Called on every state change of a controlled cover."""
+        if position is None or cover_id not in self.model.covers:
+            return
+        previous = self._positions.get(cover_id)
+        self._positions[cover_id] = position
+        if cover_id in self.state.pauses:
+            return
+        now = self.host.now()
+        expected = self._expected.get(cover_id)
+        if expected and now - expected.issued > EXPECTATION_TIMEOUT:
+            self._expected.pop(cover_id, None)
+            expected = None
+        if expected is not None:
+            if moving:
+                expected.seen_movement = True
+            if previous is not None and position != previous:
+                origin = expected.start if expected.start is not None else previous
+                direction = (expected.target > origin) - (expected.target < origin)
+                step = position - previous
+                if direction and step * direction < 0:
+                    self._start_pause(cover_id)  # moving away from our target
+                    return
+            reached = abs(position - expected.target) <= check_tolerance()
+            if reached and not moving:
+                self._expected.pop(cover_id, None)
+            elif not moving and expected.seen_movement and not reached:
+                self._start_pause(cover_id)  # stopped somewhere else
+            return
+        if previous is not None and abs(position - previous) >= MOVE_TOLERANCE:
+            self._start_pause(cover_id)
+
+    def _start_pause(self, cover_id: str) -> None:
+        now = self.host.now()
+        decision = self.decisions.get(cover_id)
+        if self.settings.pause_mode == PAUSE_DURATION:
+            pause = Pause(started=now, until=now + timedelta(minutes=self.settings.pause_minutes))
+        else:
+            pause = Pause(started=now, until_plan_change=True, source_plan_id=decision.plan_id if decision else None)
+        self._set_pause(cover_id, pause)
+
+    def _set_pause(self, cover_id: str, pause: Pause) -> None:
+        self.state.pauses[cover_id] = pause
+        self._cancel_pending(cover_id)
+        self._expected.pop(cover_id, None)
+        self._awaiting_check.pop(cover_id, None)
+        cancel = self._checks.pop(cover_id, None)
+        if cancel:
+            cancel()
+        self.save_state()
+        self.request_refresh()
+
+    # --------------------------------------------------------------- public actions
+
+    def pause(self, cover_ids: list[str], minutes: int | None = None, until_plan_change: bool = True) -> None:
+        now = self.host.now()
+        for cover_id in cover_ids:
+            if cover_id not in self.model.covers:
+                continue
+            decision = self.decisions.get(cover_id)
+            if minutes is not None:
+                pause = Pause(started=now, until=now + timedelta(minutes=minutes))
+            elif until_plan_change:
+                pause = Pause(started=now, until_plan_change=True, source_plan_id=decision.plan_id if decision else None)
+            else:
+                pause = Pause(started=now)  # until resumed
+            self._set_pause(cover_id, pause)
+
+    def resume(self, cover_ids: list[str]) -> None:
+        for cover_id in cover_ids:
+            self.state.pauses.pop(cover_id, None)
+        self.save_state()
+        self.request_refresh()
+
+    def set_special_day(self, day: date, enabled: bool = True) -> None:
+        if enabled:
+            self.state.special_days.add(day)
+        else:
+            self.state.special_days.discard(day)
+        self.save_state()
+        self.request_refresh()
+
+    def set_holidays(self, holidays: list[tuple[date, date, str]], fetched: datetime) -> None:
+        self.state.holidays = holidays
+        self.state.holidays_fetched = fetched
+        self.save_state()
+        self.request_refresh()
+
+    def replace_model(self, model: Model) -> None:
+        self.model = model
+        for store in (self.state.last_targets, self.state.pauses, self.state.cover_enabled):
+            for cover_id in [c for c in store if c not in model.covers]:
+                del store[cover_id]
+        for cover_id in [c for c in self._pending if c not in model.covers]:
+            self._cancel_pending(cover_id)
+        self.prime_positions()
+        self.save_state()
+        self.request_refresh()
+
+    def shutdown(self) -> None:
+        for cancel in list(self._pending.values()) + list(self._checks.values()):
+            cancel()
+        self._pending.clear()
+        self._checks.clear()
+
+    def _preview_context(self) -> Context:
+        now = self.host.now()
+        return Context(now=now, sun=self.host.sun(), day_types=self._day_type_resolver(now), absent=self.absent)
+
+    def next_windows(self) -> dict[str, tuple[datetime, datetime]]:
+        """For every schedule or special plan: the window active now, or else the next one."""
+        ctx = self._preview_context()
+        result = {}
+        for plan in self.model.plans.values():
+            window = next_window(plan, ctx)
+            if window is not None:
+                result[plan.id] = window
+        return result
+
+    def preview(self, day: date) -> dict[str, Any]:
+        """Sun events of ``day`` and, per schedule or special plan, the window active now or next."""
+        ctx = self._preview_context()
+        tz = ctx.now.tzinfo
+        events = {}
+        for name in ("sunrise", "sunset", "dawn", "dusk"):
+            moment = ctx.sun.event(day, name)
+            events[name] = moment.astimezone(tz).isoformat() if moment else None
+        plans: dict[str, Any] = {}
+        for plan_id, (start, end) in self.next_windows().items():
+            plans[plan_id] = {
+                "start": start.isoformat(),
+                "end": end.isoformat(),
+                "active": start <= ctx.now < end,
+                "start_day_type": ctx.day_types.day_type(start.date()).value,
+            }
+        return {"date": day.isoformat(), "day_type": ctx.day_types.day_type(day).value, "sun": events, "plans": plans}
+
+    def status(self) -> dict[str, Any]:
+        windows = self.next_windows()
+
+        def chain_entry(entry) -> dict[str, Any]:
+            data = dict(vars(entry))
+            window = windows.get(entry.plan_id)
+            if window is not None and entry.detail == "outside_window":
+                data["next_start"] = window[0].isoformat()
+            return data
+
+        def pause_info(cover_id: str) -> dict[str, Any] | None:
+            pause = self.state.pauses.get(cover_id)
+            if pause is None:
+                return None
+            kind = "duration" if pause.until else "plan_change" if pause.until_plan_change else "manual"
+            return {"kind": kind, "until": pause.until.isoformat() if pause.until else None}
+
+        return {
+            "house_enabled": self.state.house_enabled,
+            "absent": self.absent,
+            "day_type": self.day_type.value,
+            "sun_released": self.sun_released,
+            "covers": {
+                cover_id: {
+                    "kind": decision.kind.value,
+                    "position": decision.position,
+                    "plan_id": decision.plan_id,
+                    "plan_name": decision.plan_name,
+                    "reason": decision.reason,
+                    "priority": decision.priority,
+                    "paused": cover_id in self.state.pauses,
+                    "pause": pause_info(cover_id),
+                    "last_move": self.last_move.get(cover_id),
+                    "chain": [chain_entry(entry) for entry in decision.chain],
+                }
+                for cover_id, decision in self.decisions.items()
+            },
+        }
+
+
+def check_tolerance() -> int:
+    from .engine.drive import POSITION_TOLERANCE
+
+    return POSITION_TOLERANCE

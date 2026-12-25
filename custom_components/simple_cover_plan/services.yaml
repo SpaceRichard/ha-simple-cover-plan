@@ -1,0 +1,49 @@
+pause:
+  fields:
+    entity_id:
+      selector:
+        entity:
+          domain: cover
+          multiple: true
+    group:
+      selector:
+        text:
+    all:
+      default: false
+      selector:
+        boolean:
+    minutes:
+      selector:
+        number:
+          min: 1
+          max: 1440
+          unit_of_measurement: min
+    until_plan_change:
+      default: true
+      selector:
+        boolean:
+resume:
+  fields:
+    entity_id:
+      selector:
+        entity:
+          domain: cover
+          multiple: true
+    group:
+      selector:
+        text:
+    all:
+      default: false
+      selector:
+        boolean:
+refresh_holidays:
+set_special_day:
+  fields:
+    date:
+      required: true
+      selector:
+        date:
+    enabled:
+      default: true
+      selector:
+        boolean:
