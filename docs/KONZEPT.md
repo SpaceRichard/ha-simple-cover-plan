@@ -1,6 +1,6 @@
-# SimpleCoverPlan – Konzept (kompakt, Stand 3e)
+# SimpleCoverPlan – Konzept (kompakt, Stand 3f)
 
-Kompakte Fassung des Konzeptdokuments, passend zum Code 0.4.0.
+Kompakte Fassung des Konzeptdokuments, passend zum Code 0.5.0.
 
 ## Leitsatz
 **Simple.** Funktionen dürfen dazukommen, die Lösung darf funktionaler werden, nie komplexer.
@@ -31,7 +31,8 @@ Gute Standardwerte. Jede Entscheidung ist erklärbar. Neue Konzepte kommen nicht
 4. Sonst Standard: öffnen oder Position beibehalten.
 
 ## Tagestyp
-Abwesend > Sondertag > Ferien > Feiertag > Wochenende > Werktag. Definiert im Reiter Einstellungen.
+Sondertag > Feiertag > Ferien > Abwesend > Wochenende > Werktag. Definiert im Reiter Einstellungen.
+Fehlt einem Plan die Zeile, gilt die nächste zutreffende. Ein Feiertag zählt auch als Wochenende.
 
 ## Fahren und Pause
 - Beim ersten Sehen fährt nichts. Gefahren wird nur bei geändertem Soll.

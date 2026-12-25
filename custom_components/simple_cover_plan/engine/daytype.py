@@ -1,4 +1,4 @@
-"""Day type: special day > school holidays > public holiday > weekend > workday."""
+"""Day types of a date and their order of precedence."""
 
 from __future__ import annotations
 
@@ -31,16 +31,22 @@ class DayTypeResolver:
     holiday_rules: Sequence[DateRule] = ()
     weekend_days: Collection[int] = (5, 6)  # Monday = 0
 
-    def day_type(self, day: date) -> DayType:
-        """Base day type of a date. ``AWAY`` is live state and handled by the context."""
-        if day in self.special_days or any(rule.matches(day) for rule in self.special_rules):
-            return DayType.SPECIAL_DAY
-        if any(start <= day <= end for start, end in self.holidays):
-            return DayType.SCHOOL_HOLIDAYS
-        if (self.public_holiday is not None and self.public_holiday(day)) or any(
+    def applicable(self, day: date, absent: bool = False) -> list[DayType]:
+        """Every day type that applies, highest first. A schedule uses the first one it has a row for:
+        special day > public holiday > school holidays > away > weekend > workday.
+        A public holiday also counts as weekend; workday is always the last resort."""
+        public = (self.public_holiday is not None and self.public_holiday(day)) or any(
             rule.matches(day) for rule in self.holiday_rules
-        ):
-            return DayType.PUBLIC_HOLIDAY
-        if day.weekday() in self.weekend_days:
-            return DayType.WEEKEND
-        return DayType.WORKDAY
+        )
+        checks = (
+            (DayType.SPECIAL_DAY, day in self.special_days or any(r.matches(day) for r in self.special_rules)),
+            (DayType.PUBLIC_HOLIDAY, public),
+            (DayType.SCHOOL_HOLIDAYS, any(start <= day <= end for start, end in self.holidays)),
+            (DayType.AWAY, absent),
+            (DayType.WEEKEND, public or day.weekday() in self.weekend_days),
+        )
+        return [day_type for day_type, applies in checks if applies] + [DayType.WORKDAY]
+
+    def day_type(self, day: date, absent: bool = False) -> DayType:
+        """The highest day type of a date."""
+        return self.applicable(day, absent)[0]

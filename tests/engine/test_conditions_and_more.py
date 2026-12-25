@@ -96,8 +96,8 @@ def test_default_action_keep_gives_a_keep_decision(south):
 
 
 def test_random_time_is_stable_per_day_and_stays_in_bounds():
-    spec = TimeSpec(fixed=time(19, 0), random_min=30, earliest=time(18, 50), latest=time(19, 20))
-    sun = FakeSun()
+    spec = TimeSpec(sun_event="sunset", random_min=30, earliest=time(18, 50), latest=time(19, 20))
+    sun = FakeSun(events={"sunset": time(19, 0)})
     day = date(2026, 3, 11)
     first = spec.resolve(day, sun, TZ, "plan:start")
     assert first == spec.resolve(day, sun, TZ, "plan:start")  # stable
@@ -145,3 +145,24 @@ def test_old_models_are_migrated_to_conditions():
     assert [(c.sensor, c.op, c.value) for c in sun.conditions] == [("sensor.t", ">=", 20), ("sensor.l", ">=", 30000)]
     assert [(c.sensor, c.op, c.value) for c in model.plans["p"].conditions] == [("sensor.w", ">", 60)]
     assert [(c.sensor, c.op, c.value) for c in model.plans["q"].conditions] == [("sensor.x", "=", "on")]
+
+
+def test_missing_row_falls_back_to_the_next_applicable_day_type():
+    from custom_components.simple_cover_plan.engine import DayTypeResolver
+
+    holidays = [(date(2026, 12, 23), date(2027, 1, 8))]
+    rows = {DayType.WORKDAY: TimeRow(at(19), at(7)), DayType.WEEKEND: TimeRow(at(20), at(9))}
+    plan = SchedulePlan("p", "P", rows)
+    model = build([_sun_cover()], [plan], [house("p")])
+    cover = _sun_cover()
+    resolver = DayTypeResolver(holidays=holidays)
+    # Saturday in the school holidays, no holiday row: the weekend row applies (until 09:00)
+    assert resolve(cover, model, make_ctx(dt(2026, 12, 26, 8, 0), day_types=resolver)).position == 0
+    # Friday in the school holidays: workday row, open after 07:00
+    assert resolve(cover, model, make_ctx(dt(2026, 12, 25, 8, 0), day_types=resolver)).position == 100
+    assert resolver.applicable(date(2026, 12, 26), absent=True) == [DayType.SCHOOL_HOLIDAYS, DayType.AWAY, DayType.WEEKEND, DayType.WORKDAY]
+
+
+def test_fixed_times_ignore_bounds():
+    spec = TimeSpec(fixed=time(19, 0), earliest=time(20, 0))
+    assert spec.resolve(date(2026, 3, 11), FakeSun(), TZ).hour == 19

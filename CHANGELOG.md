@@ -2,6 +2,12 @@
 
 Package labels are the delivery rounds; the integration version is in `manifest.json`.
 
+## 3f (0.5.0)
+- Fix: a cover that was already at the target did not get the target remembered and was not moved back later (it stayed closed in the morning).
+- A schedule without a row for a day type uses the next applicable one: special day, public holiday, school holidays, away, weekend, workday.
+- Status: what comes next, and the last 10 events per cover.
+- Panel: plans grouped by type, explanations behind an info icon, "not earlier/later than" only for sun events, priorities prefilled, the first plan stays ahead on a tie.
+
 ## 3e (0.4.0)
 - Added CLAUDE.md, docs/KONZEPT.md, docs/TESTPLAN.md, this changelog. No change in behaviour.
 

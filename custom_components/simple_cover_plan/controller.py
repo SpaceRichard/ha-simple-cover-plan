@@ -18,6 +18,7 @@ from .engine.models import DayType, Model, ProtectionPlan, SunPlan
 from .engine.pause import Pause
 from .engine.plans import protection_active, sun_conditions_met
 from .engine.preview import next_window
+from .engine.inheritance import effective_plans
 from .host import Host
 from .state import ABSENT_STATES, PAUSE_DURATION, PRESENT_STATES, RuntimeState, Settings
 
@@ -28,6 +29,7 @@ EXPECTATION_TIMEOUT = timedelta(minutes=5)
 CHECK_RETRY_S = 30
 CHECK_MAX_WAIT_S = 180
 REPEATED_FAILURES = 3
+HISTORY_SIZE = 10
 
 
 @dataclass
@@ -136,7 +138,7 @@ class Controller:
                 triggered[plan.id] = self._debounce(plan.id, (0, plan.hold_min), now, raw)
         self.sun_released = any(triggered.get(p.id) for p in self.model.plans.values() if isinstance(p, SunPlan))
         self.absent = self._update_absent(now)
-        self.day_type = DayType.AWAY if self.absent else day_types.day_type(now.date())
+        self.day_type = day_types.day_type(now.date(), self.absent)
         return replace(
             raw_ctx,
             absent=self.absent,
@@ -188,29 +190,100 @@ class Controller:
             self.save_state()
         return decisions
 
+    # --------------------------------------------------------------------- history
+
+    def _log(self, cover_id: str, event: str, **data: Any) -> None:
+        entries = self.state.history.setdefault(cover_id, [])
+        entries.append({"at": self.host.now().isoformat(), "event": event, **data})
+        del entries[:-HISTORY_SIZE]
+
+    def _new_decision(self, cover_id: str, decision: Decision) -> bool:
+        """True once for every change of the decision (kind, position or plan)."""
+        signature = f"{decision.kind.value}|{decision.position}|{decision.plan_id}"
+        if self.state.signatures.get(cover_id) == signature:
+            return False
+        self.state.signatures[cover_id] = signature
+        return True
+
+    def next_change(self, cover_id: str) -> dict[str, Any] | None:
+        """The next change that follows from the time windows. Plans that depend on sensors or on the
+        sun position cannot be predicted and are left out."""
+        cover = self.model.covers[cover_id]
+        if not self.state.house_enabled or not self.state.cover_enabled.get(cover_id, True) or not cover.enabled:
+            return None
+        base = self._preview_context()
+        unpredictable = {p.id: False for p in self.model.plans.values() if isinstance(p, (SunPlan, ProtectionPlan))}
+        base = replace(base, triggered=unpredictable, default_action=self.settings.default_action)
+        plans, _ = effective_plans(cover, self.model)
+        moments: set[datetime] = set()
+        for effective in plans:
+            window = next_window(effective.plan, base)
+            if window is None:
+                continue
+            moments.update(window)
+            later = next_window(effective.plan, replace(base, now=window[1]))
+            if later is not None:
+                moments.update(later)
+
+        def key(decision: Decision) -> tuple:
+            return (decision.kind, decision.position, decision.plan_id)
+
+        current = key(resolve(cover, self.model, base))
+        for moment in sorted(m for m in moments if m > base.now):
+            decision = resolve(cover, self.model, replace(base, now=moment))
+            if key(decision) != current:
+                return {
+                    "at": moment.isoformat(),
+                    "kind": decision.kind.value,
+                    "position": decision.position,
+                    "plan_name": decision.plan_name,
+                }
+        return None
+
     # --------------------------------------------------------------------- driving
 
     async def _drive(self, decisions: dict[str, Decision]) -> None:
         to_drive: dict[str, Decision] = {}
+        logged = False
         for cover_id, decision in decisions.items():
-            if decision.kind is DecisionKind.KEEP:
-                # No known target: the next plan drives again, even to the same position. Marking the
-                # cover as seen also keeps the first real decision from being silently adopted.
-                self.state.last_targets[cover_id] = None
-                continue
+            new = self._new_decision(cover_id, decision)
+            logged = logged or new
+            plan = decision.plan_name
             if decision.kind is not DecisionKind.POSITION or decision.position is None:
+                if decision.kind is DecisionKind.KEEP:
+                    # No known target: the next plan drives again, even to the same position. Marking
+                    # the cover as seen also keeps the first real decision from being silently adopted.
+                    self.state.last_targets[cover_id] = None
+                if new:
+                    self._log(cover_id, decision.kind.value, plan=plan)
                 continue
+            target = decision.position
             if cover_id not in self.state.last_targets:
                 # Never move on first sight: adopt the decision as the known target.
-                self.state.last_targets[cover_id] = decision.position
+                self.state.last_targets[cover_id] = target
+                self._log(cover_id, "adopted", plan=plan, position=target)
                 continue
             cover = self.model.covers[cover_id]
             info = self.host.cover_info(cover.entity)
             if info is None:
+                if new:
+                    self._log(cover_id, "unavailable", plan=plan, position=target)
                 continue  # cover unavailable: try again on the next evaluation
-            if should_drive(info.position, decision.position, self.state.last_targets[cover_id], cover.min_delta):
+            last = self.state.last_targets[cover_id]
+            if should_drive(info.position, target, last, cover.min_delta):
                 to_drive[cover_id] = decision
+                continue
+            if last != target:
+                # Remember the target even without a movement, otherwise the way back is ignored.
+                self.state.last_targets[cover_id] = target
+                logged = True
+                there = info.position is not None and abs(info.position - target) < 1
+                self._log(cover_id, "already_there" if there else "small_change", plan=plan, position=target)
+            elif new:
+                self._log(cover_id, "unchanged", plan=plan, position=target)
         if not to_drive:
+            if logged:
+                self.save_state()
             return
         for command in schedule_drives(to_drive, self.model, self._rng):
             cover_id = command.cover_id
@@ -240,6 +313,8 @@ class Controller:
         start = info.position if info else None
         self._expected[cover_id] = _Expected(position, start, self.host.now())
         await self.host.async_set_position(cover.entity, position)
+        decision = self.decisions.get(cover_id)
+        self._log(cover_id, "moved", plan=decision.plan_name if decision else "", position=position)
         self.host.fire_event("moved", {"cover": cover.entity, "from": start, "to": position, "reason": reason})
         if self.settings.check_enabled:
             self._schedule_check(cover_id, position, float(self.settings.check_delay_s), 0.0)
@@ -281,6 +356,7 @@ class Controller:
         else:
             self.failures[cover_id] = self.failures.get(cover_id, 0) + 1
             self.last_move[cover_id] = "failed"
+            self._log(cover_id, "move_failed", position=target)
             self.host.fire_event("move_failed", {"cover": cover.entity, "target": target, "actual": actual})
         self.request_refresh()
 
@@ -331,9 +407,10 @@ class Controller:
             pause = Pause(started=now, until=now + timedelta(minutes=self.settings.pause_minutes))
         else:
             pause = Pause(started=now, until_plan_change=True, source_plan_id=decision.plan_id if decision else None)
-        self._set_pause(cover_id, pause)
+        self._set_pause(cover_id, pause, manual=True)
 
-    def _set_pause(self, cover_id: str, pause: Pause) -> None:
+    def _set_pause(self, cover_id: str, pause: Pause, manual: bool = False) -> None:
+        self._log(cover_id, "manual" if manual else "paused")
         self.state.pauses[cover_id] = pause
         self._cancel_pending(cover_id)
         self._expected.pop(cover_id, None)
@@ -362,7 +439,8 @@ class Controller:
 
     def resume(self, cover_ids: list[str]) -> None:
         for cover_id in cover_ids:
-            self.state.pauses.pop(cover_id, None)
+            if self.state.pauses.pop(cover_id, None) is not None:
+                self._log(cover_id, "resumed")
         self.save_state()
         self.request_refresh()
 
@@ -382,7 +460,10 @@ class Controller:
 
     def replace_model(self, model: Model) -> None:
         self.model = model
-        for store in (self.state.last_targets, self.state.pauses, self.state.cover_enabled):
+        for store in (
+            self.state.last_targets, self.state.pauses, self.state.cover_enabled,
+            self.state.history, self.state.signatures,
+        ):
             for cover_id in [c for c in store if c not in model.covers]:
                 del store[cover_id]
         for cover_id in [c for c in self._pending if c not in model.covers]:
@@ -460,6 +541,8 @@ class Controller:
                     "reason": decision.reason,
                     "priority": decision.priority,
                     "paused": cover_id in self.state.pauses,
+                    "next": self.next_change(cover_id) if cover_id in self.model.covers else None,
+                    "history": list(reversed(self.state.history.get(cover_id, []))),
                     "pause": pause_info(cover_id),
                     "last_move": self.last_move.get(cover_id),
                     "chain": [chain_entry(entry) for entry in decision.chain],

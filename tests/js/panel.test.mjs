@@ -794,3 +794,46 @@ test("settings: presence state, default action, position step and two-line entri
   await panel.saveNow();
   assert.deepEqual([lastSettings(calls).default_action, lastSettings(calls).position_step], ["keep", 5]);
 });
+
+test("priorities start at the default value and a new plan with the same priority goes below", async () => {
+  const model = baseModel();
+  model.plans.push({ ...M.newPlan("schedule", "B"), id: "b" });
+  const { panel, calls } = setup({ model });
+  await tick(10);
+  tab(panel, "priorities");
+  assert.equal($(panel, '[data-path="assignments.0.priority"]').value, "40");
+  const button = $$(panel, '[data-action="add-assignment"]').find((b) => b.dataset.kind === "group");
+  button.closest(".row").querySelector("select").value = "b";
+  button.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+  await panel.saveNow();
+  const [first, second] = lastSaved(calls).assignments;
+  assert.deepEqual([first.priority, second.priority], [41, null]);
+});
+
+test("plans are grouped by type, hints are folded, bounds only for sun events", async () => {
+  const model = baseModel();
+  model.plans.unshift({ ...M.newPlan("special", "S"), id: "s" }, { ...M.newPlan("sun", "Sun"), id: "sun" });
+  const { panel } = setup({ model });
+  await tick(10);
+  tab(panel, "plans");
+  assert.deepEqual($$(panel, "h2.group").map((h) => h.textContent), ["Schedules", "Sun protection", "Special plans"]);
+  const start = "plans.2.rows.workday.start";
+  assert.ok(!$(panel, `[data-path="${start}.earliest"]`));
+  assert.ok($$(panel, "details.hint").every((d) => !d.open));
+  change($(panel, `[data-path="${start}"]`), "sun");
+  assert.ok($(panel, `[data-path="${start}.earliest"]`));
+});
+
+test("status shows what comes next and what happened", async () => {
+  const { panel, hass } = setup();
+  await tick(10);
+  const data = status();
+  data.covers.c1.next = { at: "2026-03-12T07:00:00+01:00", kind: "position", position: 100, plan_name: "" };
+  data.covers.c1.history = [{ at: "2026-03-11T19:00:00+01:00", event: "already_there", position: 0, plan: "Night" }];
+  const original = hass.callWS;
+  hass.callWS = async (msg) => (msg.type.endsWith("/status") ? data : original(msg));
+  click(panel, "refresh");
+  await tick(10);
+  assert.match($(panel, "main").textContent, /What comes next.*07:00: 100 %/);
+  assert.match($(panel, "main").textContent, /not moved, already at 0 % \(Night\)/);
+});

@@ -29,16 +29,6 @@ class DayType(StrEnum):
     WORKDAY = "workday"
 
 
-# Missing rows in a plan fall back along these chains (AWAY is handled separately).
-FALLBACK: dict[DayType, tuple[DayType, ...]] = {
-    DayType.SPECIAL_DAY: (DayType.SPECIAL_DAY, DayType.WORKDAY),
-    DayType.SCHOOL_HOLIDAYS: (DayType.SCHOOL_HOLIDAYS, DayType.WORKDAY),
-    DayType.PUBLIC_HOLIDAY: (DayType.PUBLIC_HOLIDAY, DayType.WEEKEND, DayType.WORKDAY),
-    DayType.WEEKEND: (DayType.WEEKEND, DayType.WORKDAY),
-    DayType.WORKDAY: (DayType.WORKDAY,),
-}
-
-
 class SunProvider(Protocol):
     """Provides sun events and the sun position (in HA: the ``sun`` integration)."""
 
@@ -89,9 +79,9 @@ class TimeSpec:
         if self.random_min:
             rng = random.Random(f"{seed}|{day.isoformat()}")
             result += timedelta(minutes=rng.randint(-self.random_min, self.random_min))
-        if self.earliest is not None:
+        if self.sun_event is not None and self.earliest is not None:
             result = max(result, datetime.combine(result.date(), self.earliest, tzinfo=tz))
-        if self.latest is not None:
+        if self.sun_event is not None and self.latest is not None:
             result = min(result, datetime.combine(result.date(), self.latest, tzinfo=tz))
         return result
 

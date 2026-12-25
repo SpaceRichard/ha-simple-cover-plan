@@ -204,8 +204,8 @@ export function describeSpec(spec, sun) {
     minutes = toMin(base) + (spec.offset || 0);
   }
   const clamp = (value) => {
-    if (spec.earliest) value = Math.max(value, toMin(spec.earliest));
-    if (spec.latest) value = Math.min(value, toMin(spec.latest));
+    if (base && spec.earliest) value = Math.max(value, toMin(spec.earliest));
+    if (base && spec.latest) value = Math.min(value, toMin(spec.latest));
     return ((value % 1440) + 1440) % 1440;
   };
   const text = (value) => `${pad(Math.floor(value / 60))}:${pad(value % 60)}`;
@@ -287,4 +287,17 @@ export function releaseInfo(plan, states, today) {
   if (!plan.season && !conditions.length) return { state: "always", date: null, conditions };
   if (date) return { state: "season", date, conditions };
   return { state: met ? "now" : "conditions", date: null, conditions };
+}
+
+// Add an assignment. Older ones with the same priority move up, so the first one stays ahead.
+export function addAssignment(model, target, planId) {
+  const assignment = newAssignment(target, planId);
+  let taken = effectivePriority(model, assignment);
+  const older = sortedAssignments(model, target).reverse().filter((a) => effectivePriority(model, a) >= taken);
+  for (const other of older) {
+    if (effectivePriority(model, other) <= taken) other.priority = taken + 1;
+    taken = effectivePriority(model, other);
+  }
+  model.assignments.push(assignment);
+  return assignment;
 }

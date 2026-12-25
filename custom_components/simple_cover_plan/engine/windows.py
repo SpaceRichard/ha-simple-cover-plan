@@ -6,14 +6,12 @@ from collections.abc import Callable, Mapping
 from datetime import date, datetime, timedelta
 
 from .context import Context
-from .models import FALLBACK, DayType, TimeRow
+from .models import DayType, TimeRow
 
 
 def row_for(rows: Mapping[DayType, TimeRow], day: date, ctx: Context) -> TimeRow | None:
-    """Pick the row for a day, with fallbacks. AWAY is live state and applies to all days."""
-    if ctx.absent and DayType.AWAY in rows:
-        return rows[DayType.AWAY]
-    for day_type in FALLBACK[ctx.day_types.day_type(day)]:
+    """The row of the highest day type that applies and has a row. Away is live state."""
+    for day_type in ctx.day_types.applicable(day, ctx.absent):
         if day_type in rows:
             return rows[day_type]
     return None

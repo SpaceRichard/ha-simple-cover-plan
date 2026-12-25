@@ -55,10 +55,14 @@ class RuntimeState:
     special_days: set[date] = field(default_factory=set)
     holidays: list[tuple[date, date, str]] = field(default_factory=list)  # start, end, name
     holidays_fetched: datetime | None = None
+    history: dict[str, list[dict]] = field(default_factory=dict)  # per cover, newest last
+    signatures: dict[str, str] = field(default_factory=dict)  # last logged decision per cover
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "house_enabled": self.house_enabled,
+            "history": self.history,
+            "signatures": self.signatures,
             "cover_enabled": self.cover_enabled,
             "pauses": {key: pause.to_dict() for key, pause in self.pauses.items()},
             "last_targets": self.last_targets,
@@ -74,6 +78,8 @@ class RuntimeState:
         fetched = data.get("holidays_fetched")
         return cls(
             house_enabled=bool(data.get("house_enabled", True)),
+            history={key: list(value) for key, value in data.get("history", {}).items()},
+            signatures=dict(data.get("signatures", {})),
             cover_enabled=dict(data.get("cover_enabled", {})),
             pauses={key: Pause.from_dict(value) for key, value in data.get("pauses", {}).items()},
             last_targets={key: (None if value is None else int(value)) for key, value in data.get("last_targets", {}).items()},

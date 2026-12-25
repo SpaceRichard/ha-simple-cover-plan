@@ -22,7 +22,7 @@ def test_rank_with_rules_and_custom_weekend() -> None:
         weekend_days=(4, 5),  # Friday and Saturday
     )
     assert resolver.day_type(date(2026, 8, 5)) is DayType.SPECIAL_DAY  # beats school holidays
-    assert resolver.day_type(date(2026, 8, 6)) is DayType.SCHOOL_HOLIDAYS  # school holidays beat public holidays
+    assert resolver.day_type(date(2026, 8, 6)) is DayType.PUBLIC_HOLIDAY  # public holidays beat school holidays
     assert resolver.day_type(date(2026, 12, 25)) is DayType.PUBLIC_HOLIDAY
     assert resolver.day_type(date(2026, 3, 13)) is DayType.WEEKEND  # a Friday
     assert resolver.day_type(date(2026, 3, 15)) is DayType.WORKDAY  # a Sunday

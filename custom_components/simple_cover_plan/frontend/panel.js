@@ -1,6 +1,6 @@
 // SimpleCoverPlan configuration panel. One web component, no build step, no dependencies.
-import { STATE_NAMES, directionName, translate } from "./i18n.js?v=0.4.0";
-import * as M from "./model.js?v=0.4.0";
+import { STATE_NAMES, directionName, translate } from "./i18n.js?v=0.5.0";
+import * as M from "./model.js?v=0.5.0";
 
 const TABS = ["status", "covers", "groups", "plans", "priorities", "settings", "help"];
 const STATUS_REFRESH_MS = 15000;
@@ -29,6 +29,8 @@ main { padding:16px; width:100%; box-sizing:border-box; }
 .entry:first-child { border-top:0; }
 table { width:100%; border-collapse:collapse; font-size:13px; }
 th, td { text-align:left; padding:3px 6px; border-bottom:1px solid var(--divider-color, #ddd); }
+details.hint summary { list-style:none; color: var(--primary-color); width:max-content; }
+details.hint ha-icon { display:none; }
 h2.group { font-size:18px; margin:16px 0 8px; font-weight:500; }
 ha-icon { --mdc-icon-size:20px; vertical-align:middle; margin-right:4px; }
 @media (max-width: 800px) { .cols { grid-template-columns:1fr; } }
@@ -550,7 +552,7 @@ export class SimpleCoverPlanPanel extends HTMLElement {
       case "add-assignment": {
         const planId = button.closest(".row")?.querySelector("select")?.value;
         if (!planId) return;
-        model.assignments.push(M.newAssignment({ kind: d.kind, id: d.target || "" }, planId));
+        M.addAssignment(model, { kind: d.kind, id: d.target || "" }, planId);
         break;
       }
       case "delete-assignment":
@@ -842,8 +844,21 @@ export class SimpleCoverPlanPanel extends HTMLElement {
       : `<button class="action secondary small" data-action="pause" data-entity="${M.esc(cover.entity)}">${M.esc(this._t("status.pause"))}</button>`;
     return `<div class="row"><div class="grow">${this._icon(coverId)}<strong>${M.esc(M.coverLabel(cover))}</strong>
         <div class="muted">${now !== undefined ? `${M.esc(this._t("status.now"))} ${M.esc(now)} % ` : ""}${target} · ${why}</div>
-        <details data-open="why:${M.esc(coverId)}" ${this._open.has(`why:${coverId}`) ? "open" : ""}><summary>${M.esc(this._t("status.why"))}</summary><ul class="chain">${chain}</ul></details></div>
+        <details data-open="why:${M.esc(coverId)}" ${this._open.has(`why:${coverId}`) ? "open" : ""}><summary>${M.esc(this._t("status.details"))}</summary><ul class="chain">${chain}</ul>${this._nextAndHistory(d)}</details></div>
         ${badges.join("")}${button}</div>`;
+  }
+
+  _nextAndHistory(d) {
+    if (!d) return "";
+    const pos = (v) => (v === null || v === undefined ? "" : ` ${v} %`);
+    const next = d.next
+      ? `${this._fmtDateTime(d.next.at)}:${pos(d.next.position)} ${d.next.plan_name || this._t(d.next.kind === "keep" ? "reason.default_keep" : "reason.default")}`
+      : this._t("status.next_none");
+    const rows = (d.history || [])
+      .map((h) => `<li>${M.esc(this._fmtDateTime(h.at))}: ${M.esc(this._t(`history.${h.event}`))}${M.esc(pos(h.position))}${h.plan ? ` (${M.esc(h.plan)})` : ""}</li>`)
+      .join("");
+    return `<div><strong>${M.esc(this._t("status.next"))}</strong><div class="muted">${M.esc(next)}</div><div class="muted">${M.esc(this._t("status.next_note"))}</div></div>
+      <div><strong>${M.esc(this._t("status.history"))}</strong>${rows ? `<ul class="chain">${rows}</ul>` : `<div class="muted">${M.esc(this._t("status.history_empty"))}</div>`}</div>`;
   }
 
   _chainText(entry) {
@@ -957,7 +972,12 @@ export class SimpleCoverPlanPanel extends HTMLElement {
 
   _view_plans() {
     const model = this._model;
-    const cards = model.plans.map((plan, i) => this._planCard(plan, i)).join("");
+    const cards = ["schedule", "sun", "protection", "special"]
+      .map((type) => {
+        const items = model.plans.map((plan, i) => (plan.type === type ? this._planCard(plan, i) : "")).join("");
+        return items ? `<h2 class="group">${M.esc(this._t(`plans.group.${type}`))}</h2><div class="max2">${items}</div>` : "";
+      })
+      .join("");
     const types = M.PLAN_TYPES.map((t) => `<option value="${t}">${M.esc(this._t(`plans.type.${t}`))}</option>`).join("");
     const explain = M.PLAN_TYPES.map((t) => `<p class="muted" style="margin:2px 0">${M.esc(this._t(`plans.type_help.${t}`))}</p>`).join("");
     const add = `<div class="card"><h2>${M.esc(this._t("plans.add_title"))}</h2>
@@ -967,7 +987,7 @@ export class SimpleCoverPlanPanel extends HTMLElement {
       <div id="type-help" class="muted" style="margin-top:6px;font-weight:600">${M.esc(this._t("plans.type_help.schedule"))}</div>
       <details><summary>${M.esc(this._t("plans.add_title"))}: ${M.esc(this._t("common.advanced"))}</summary>${explain}</details></div>`;
     const lists = this._datalist("sensors", SENSOR_PREFIXES, true);
-    return lists + (cards ? `<div class="max2">${cards}</div>` : `<p class="muted">${M.esc(this._t("plans.empty"))}</p>`) + add;
+    return lists + (cards || `<p class="muted">${M.esc(this._t("plans.empty"))}</p>`) + add;
   }
 
   _timeSpec(path, spec, label) {
@@ -982,12 +1002,17 @@ export class SimpleCoverPlanPanel extends HTMLElement {
       : `${kind}${this._input(`${path}.time`, spec.time, "str", { type: "time" })}`;
     return `<div class="timespec"><strong>${M.esc(label)}</strong>
       <div class="controls">${main}${random}</div>
-      ${isSun ? `<div class="muted">${M.esc(this._t("plans.offset_help"))}</div>` : ""}
       <div class="muted" data-example="${M.esc(path)}"></div>
-      <div class="controls">
+      ${isSun ? `<div class="controls">
         ${this._field(this._t("plans.earliest"), this._input(`${path}.earliest`, spec.earliest || "", "optstr", { type: "time" }))}
-        ${this._field(this._t("plans.latest"), this._input(`${path}.latest`, spec.latest || "", "optstr", { type: "time" }))}</div>
-      <div class="muted">${M.esc(this._t("plans.earliest_help"))} ${M.esc(this._t("plans.latest_help"))} ${M.esc(this._t("plans.random_help"))}</div></div>`;
+        ${this._field(this._t("plans.latest"), this._input(`${path}.latest`, spec.latest || "", "optstr", { type: "time" }))}</div>` : ""}
+      ${this._hint(`hint:${path}`, isSun ? ["plans.offset_help", "plans.earliest_help", "plans.latest_help", "plans.random_help"] : ["plans.random_help"])}</div>`;
+  }
+
+  // Explanations stay hidden behind an info icon until asked for.
+  _hint(key, texts) {
+    return `<details class="hint" data-open="${M.esc(key)}" ${this._open.has(key) ? "open" : ""}><summary title="${M.esc(this._t("common.info"))}"><ha-icon icon="mdi:information-outline"></ha-icon>ⓘ</summary>
+      <div class="muted">${texts.map((t) => `<p>${M.esc(this._t(t))}</p>`).join("")}</div></details>`;
   }
 
   _planCard(plan, i) {
@@ -1137,10 +1162,9 @@ export class SimpleCoverPlanPanel extends HTMLElement {
           a.plan_id === null
             ? this._select(`assignments.${index}.slot`, a.slot, [["schedule", this._t("prio.slot.schedule")], ["sun", this._t("prio.slot.sun")]])
             : "";
-        const hint = this._t("prio.default_hint", { value: plan ? plan.default_priority : 0 });
         return `<div class="row">
           <select class="grow" data-change="assign-plan" data-id="${M.esc(a.id)}">${planOptions(a.plan_id ?? "")}</select>${slot}
-          ${this._input(`assignments.${index}.priority`, a.priority ?? "", "optint", { type: "number", attrs: `placeholder="${M.esc(hint)}"` })}
+          ${this._input(`assignments.${index}.priority`, a.priority ?? (plan ? plan.default_priority : 0), "optint", { type: "number", attrs: `title="${M.esc(this._t("prio.priority"))}"`, rerender: true })}
           <button class="action secondary small" title="${M.esc(this._t("prio.up"))}" data-action="move-assignment" ${attrs} data-id="${M.esc(a.id)}" data-dir="-1">↑</button>
           <button class="action secondary small" title="${M.esc(this._t("prio.down"))}" data-action="move-assignment" ${attrs} data-id="${M.esc(a.id)}" data-dir="1">↓</button>
           <button class="action danger small" data-action="delete-assignment" data-id="${M.esc(a.id)}">✕</button></div>`;

@@ -1,7 +1,7 @@
 # CLAUDE.md – SimpleCoverPlan
 
 Home Assistant custom integration (`simple_cover_plan`) that controls covers with plans.
-Replaces a Node-RED setup. State: integration 0.4.0 with panel, user testing on a real system.
+Replaces a Node-RED setup. State: integration 0.5.0 with panel, user testing on a real system.
 
 ## Motto: Simple
 
@@ -60,6 +60,7 @@ elsewhere and run both test suites on that copy.
 
 ## Behaviour that must not change by accident
 
+- A new target is remembered even when no movement is needed (see tests/controller/test_history.py).
 - Positions as in HA: 0 closed, 100 open. End positions are driven even below the minimum delta.
 - First sight of a cover never moves it (the decision is only remembered).
 - A `KEEP` decision (default action "keep") sets `last_targets[cover] = None`, so the next plan drives again.
