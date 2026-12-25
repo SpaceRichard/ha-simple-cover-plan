@@ -2,6 +2,10 @@
 
 Package labels are the delivery rounds; the integration version is in `manifest.json`.
 
+## 3i (0.6.1)
+- README in German and English with logo and manual installation (Marketplace later).
+- Brand images, MIT license, minimum Home Assistant 2026.11.0. No code change.
+
 ## 3h (0.6.1)
 - Fix: covers that overshoot the target and settle back (for example 4 % then 5 %) were reported as moved by hand and paused.
 

@@ -1,79 +1,198 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="custom_components/simple_cover_plan/brand/dark_logo@2x.png">
+    <img src="custom_components/simple_cover_plan/brand/logo@2x.png" alt="SimpleCoverPlan" width="480">
+  </picture>
+</p>
+
 # SimpleCoverPlan
 
-Control covers in Home Assistant with plans. Motto: **simple**. Features may be added, but the solution may only become more capable, never more complex.
+**Rollläden in Home Assistant mit Plänen steuern. / Control covers in Home Assistant with plans.**
 
-Status: **phase 3 (panel), second feedback round included**. The engine, the controller, the Home Assistant integration and the configuration panel are in place and tested. The panel has been tested in a simulated browser (jsdom), **not yet in a real Home Assistant frontend**.
+[Deutsch](#deutsch) · [English](#english)
 
-## Layout
+---
 
-```
-custom_components/simple_cover_plan/
-  engine/            pure logic, no Home Assistant imports
-    models.py        cover, group, plans (schedule, sun, special, protection), assignment
-    resolve.py       resolution by priority, pause, limits, explanation chain
-    inheritance.py   house -> group -> cover
-    plans.py, windows.py, solar.py, daytype.py, drive.py, debounce.py, pause.py, holidays.py
-    serialization.py model <-> JSON-compatible dict
-  controller.py      evaluation, driving with gaps, manual-move detection, position check (host-independent)
-  host.py / host_ha.py   interface to the environment / Home Assistant implementation
-  state.py           settings and persisted runtime state
-  coordinator.py     update loop, listeners, storage, holidays, repair issues
-  config_flow.py     one instance; options: general, holidays, presence
-  sensor.py, switch.py, binary_sensor.py, entity.py
-  services.py        pause, resume, refresh_holidays, set_special_day
-  ws_api.py          model/get, model/save, status (admin only)
-  panel.py           registers the sidebar panel
-  frontend/          the panel: panel.js (web component), model.js (pure helpers), i18n.js (en, de)
-                     tabs: Status, Covers, Groups, Plans, Priorities, Settings, Help
-  diagnostics.py, translations/ (en, de), manifest.json
-hacs.json
-tests/               128 Python tests (engine, controller with a fake host, integration in a HA test instance)
-                     and 45 JavaScript tests for the panel (tests/js)
-```
+## Deutsch
 
-## Tests
+### Motto: Simple
+SimpleCoverPlan will nicht alles können. Funktionen dürfen dazukommen, aber die Bedienung darf nicht
+komplizierter werden. Alles besteht aus vier Bausteinen:
 
-```
-uv venv --python 3.13 venv
-uv pip install --python venv/bin/python pytest-homeassistant-custom-component
-venv/bin/python -m pytest
-```
-
-JavaScript tests for the panel (Node.js 22 and jsdom):
-
-```
-npm install jsdom
-JSDOM_PATH=node_modules/jsdom node --test tests/js/panel.test.mjs
-```
-
-Python tests need `home-assistant-frontend` as well (the integration depends on `frontend`). Tested against Home Assistant 2026.2.3 (the version pinned by the test plugin).
-
-## WebSocket API (used by the panel)
-
-| Command | Purpose |
+| Baustein | Aufgabe |
 |---|---|
-| `simple_cover_plan/model/get` | return the model as JSON |
-| `simple_cover_plan/model/save` | validate and replace the whole model |
-| `simple_cover_plan/status` | day type and decisions with the explanation chain per cover |
-| `simple_cover_plan/effective` | plans in effect for one cover, with their origin and conflicts |
-| `simple_cover_plan/preview` | when each schedule or special plan acts on a day, plus that day's sun events |
-| `simple_cover_plan/house/set` | turn the automation of the whole house on or off |
-| `simple_cover_plan/settings/get`, `.../settings/save` | integration options (presence, weekend days, holidays, pause, check); applied live, no reload |
+| **Rollladen** | Cover-Entity mit Ausrichtung und Fenstermaßen |
+| **Gruppe** | Fasst Rollläden zusammen, mit Fahrreihenfolge und Abstand |
+| **Plan** | Was wann passiert |
+| **Zuweisung** | Plan an Haus, Gruppe oder Rollladen, mit Priorität |
 
-## Behaviour worth knowing
+### Funktionen
+- **Zeitplan** je Tagestyp: Uhrzeit oder Sonnenereignis mit Versatz, optional Zufall. „Bis: Keine Aktion“
+  lässt den Rollladen zu, bis er von Hand geöffnet wird.
+- **Sonnenschutz:** berechnet aus Sonnenstand und Fenster oder feste Position, mit Saison,
+  Sensor-Bedingungen und Mindestposition.
+- **Sonderplan** für einen Zeitraum (z. B. Advent) und **Schutzplan** (Frost, Sturm, Alarm) mit
+  Position, Sperre oder Begrenzung.
+- **Tagestypen:** Werktag, Wochenende, Feiertag, Ferien, Abwesend, Sondertag. Schulferien optional.
+- **Manuelle Bedienung** wird erkannt und pausiert die Automatik für diesen Rollladen.
+- **Eigenes Panel** (Deutsch/Englisch) mit Status: warum ein Rollladen so steht, was als Nächstes kommt
+  und was passiert ist.
 
-- **First sight never moves a cover.** On the first evaluation of a cover the current decision is adopted as the known target. Driving starts with the next change.
-- **End positions always win:** 0 % and 100 % are driven even when the deviation is below the minimum delta.
-- **Pause until plan change** ends when a different plan wins than at the start of the pause.
-- **Unavailable covers are skipped** and retried on the next evaluation.
-- **School holidays** are optional (from the school holidays API), refreshed weekly or by service.
-- **Conditions** (sun protection and protection plans): sensor, operator (= != < <= > >=) and value, combined with AND or OR. Older models are converted automatically.
-- **Sun protection** drives to a computed or a fixed position and never below the plan's or the cover's minimum.
-- **Random times** are chosen once per day and plan, so they do not jump between evaluations.
-- **No action at the end:** a schedule's "Until" can leave the cover as it is (for example to sleep in).
-- **Debug log:** last 1000 lines in the diagnostics download.
-- **Day types are defined in the Settings tab:** weekend days, public holidays and special days by date (once or every year) and the school holidays source. Weekdays that are not weekend days are workdays.
+### Voraussetzungen
+- Home Assistant 2026.11.0 oder neuer (die automatisierten Tests laufen mit 2026.2.3)
+- Cover-Entities, die eine **Position** melden und anfahren können. Positionen wie in HA: 0 % zu, 100 % offen.
 
-## Not done yet
+### Installation
+**Manuell** (derzeit der einzige Weg):
 
-Command drive for covers without position (for example roof windows), manual-move detection verified on real devices, the panel in a real browser, hassfest run, drag and drop for priorities (the panel uses up/down buttons).
+1. Repository herunterladen: [github.com/SpaceRichard/ha-simple-cover-plan](https://github.com/SpaceRichard/ha-simple-cover-plan) → *Code → Download ZIP*.
+2. Den Ordner `custom_components/simple_cover_plan` nach `config/custom_components/` kopieren.
+3. Home Assistant neu starten.
+4. *Einstellungen → Geräte & Dienste → Integration hinzufügen → SimpleCoverPlan*.
+
+Das Panel **Cover Plan** erscheint in der Seitenleiste (nur für Administratoren).
+
+**Update:** Ordner ersetzen, neu starten, Browser hart neu laden.
+
+**Marketplace:** *folgt (Platzhalter)*
+
+### Erste Schritte
+1. **Einstellungen:** Wochenende, Feiertage, bei Bedarf Anwesenheit und Schulferien.
+2. **Rollläden:** hinzufügen, Ausrichtung und Fensterhöhe eintragen.
+3. **Gruppen:** was gemeinsam fahren soll.
+4. **Pläne:** zum Start ein Zeitplan.
+5. **Prioritäten:** Plan dem Haus oder einer Gruppe zuweisen.
+
+Neu eingerichtete Rollläden fahren nicht sofort, erst bei der nächsten Änderung.
+Vorher andere Automationen für dieselben Rollläden abschalten (Node-RED, Geräte-Zeitpläne).
+
+### So wird entschieden
+Ein Rollladen erhält alle Pläne von Haus, seinen Gruppen und sich selbst. Der Plan mit der höchsten
+Priorität, der etwas will, gewinnt. Zeitplan und Sonnenschutz gibt es je einmal pro Rollladen, die
+spezifischste Zuweisung zählt. Ohne Plan ist der Rollladen offen.
+Standardprioritäten: Schutzplan 90, Sonderplan 60, Zeitplan 40, Sonnenschutz 20.
+
+Tagestyp, höchster zuerst: Sondertag, Feiertag, Ferien, Abwesend, Wochenende, Werktag. Fehlt im Plan
+die Zeile, gilt die nächste zutreffende. Ein Feiertag zählt auch als Wochenende. Die Endzeit richtet
+sich nach dem Tag, an dem sie eintritt (Freitagabend endet nach der Wochenend-Zeile).
+
+**Gruppe „Aus“** pausiert bis auf Widerruf. Schutzpläne mit „gilt auch während einer Pause“ greifen trotzdem.
+
+### Entitäten, Dienste, Ereignisse
+- Pro Rollladen: Sensor *Entscheidung* und Schalter *Automatik*
+- Haus: Schalter *Automatik*, Sensor *Tagestyp*, Binärsensor *Sonnenschutz freigegeben*
+- Dienste: `simple_cover_plan.pause`, `resume`, `set_special_day`, `refresh_holidays`
+- Ereignisse: `simple_cover_plan_moved`, `simple_cover_plan_move_failed`
+
+Taster und Schalter bleiben normale HA-Automationen. Eine so ausgelöste Fahrt wird als manuell erkannt.
+
+### Fehlersuche und Datenschutz
+*Einstellungen → Geräte & Dienste → SimpleCoverPlan → ⋮ → Diagnose herunterladen* enthält Konfiguration
+und die letzten 1000 Protokollzeilen (inklusive Entity-Namen, vor dem Teilen prüfen). Live-Meldungen:
+*Debug-Protokollierung aktivieren*.
+
+Die Integration arbeitet lokal. Nur wenn Schulferien aktiviert sind, wird wöchentlich
+[schulferien-api.de](https://schulferien-api.de) mit Jahr und Bundesland abgefragt.
+
+### Grenzen
+Nur Deutschland bei den Schulferien. Keine Lamellenverstellung und keine Cover ohne Position.
+Frost- und Sturmschutz sind Komfortfunktionen ohne Gewähr und ersetzen keine Sicherheitsabschaltung
+am Antrieb.
+
+Fehler und Wünsche: [Issues](https://github.com/SpaceRichard/ha-simple-cover-plan/issues)
+
+---
+
+## English
+
+### Motto: simple
+SimpleCoverPlan does not try to do everything. Features may be added, but using it must not become more
+complex. It consists of four building blocks:
+
+| Block | Purpose |
+|---|---|
+| **Cover** | A cover entity with orientation and window size |
+| **Group** | Collects covers, with driving order and gap |
+| **Plan** | What happens when |
+| **Assignment** | Binds a plan to the house, a group or a cover, with a priority |
+
+### Features
+- **Schedule** per day type: clock time or sun event with offset, optional randomness. “Until: No action”
+  leaves the cover closed until it is opened by hand.
+- **Sun protection:** calculated from sun position and window, or a fixed position, with season,
+  sensor conditions and a minimum position.
+- **Special plan** for a date range (for example Advent) and **protection plan** (frost, storm, alarm)
+  with a position, a hold or a limit.
+- **Day types:** workday, weekend, public holiday, school holidays, away, special day.
+- **Manual operation** is detected and pauses the automation for that cover.
+- **Own panel** (English/German) with a status view: why a cover is where it is, what comes next and
+  what happened.
+
+### Requirements
+- Home Assistant 2026.11.0 or newer (the automated tests run on 2026.2.3)
+- Cover entities that report and accept a **position**. Positions as in HA: 0 % closed, 100 % open.
+
+### Installation
+**Manual** (currently the only way):
+
+1. Download the repository: [github.com/SpaceRichard/ha-simple-cover-plan](https://github.com/SpaceRichard/ha-simple-cover-plan) → *Code → Download ZIP*.
+2. Copy the folder `custom_components/simple_cover_plan` to `config/custom_components/`.
+3. Restart Home Assistant.
+4. *Settings → Devices & services → Add integration → SimpleCoverPlan*.
+
+The **Cover Plan** panel appears in the sidebar (administrators only).
+
+**Update:** replace the folder, restart, hard-reload the browser.
+
+**Marketplace:** *coming later (placeholder)*
+
+### Getting started
+1. **Settings:** weekend days, public holidays, optionally presence and school holidays.
+2. **Covers:** add them, set orientation and window height.
+3. **Groups:** what should move together.
+4. **Plans:** start with one schedule.
+5. **Priorities:** assign the plan to the house or a group.
+
+Newly added covers do not move right away, only with the next change. Disable other automations for the
+same covers first (Node-RED, device schedules).
+
+### How decisions are made
+A cover gets all plans of the house, its groups and itself. The plan with the highest priority that has
+an opinion wins. Schedule and sun protection exist once per cover, the most specific assignment counts.
+Without a plan the cover is open. Default priorities: protection 90, special 60, schedule 40, sun 20.
+
+Day type, highest first: special day, public holiday, school holidays, away, weekend, workday. A plan
+without a row for a day uses the next applicable one. A public holiday also counts as weekend. The end
+time follows the day it occurs on (a Friday evening ends by the weekend row).
+
+A group switched **Off** is paused until you turn it on. Protection plans set to apply during a pause
+still act.
+
+### Entities, services, events
+- Per cover: *Decision* sensor and *Automation* switch
+- House: *Automation* switch, *Day type* sensor, *Sun protection released* binary sensor
+- Services: `simple_cover_plan.pause`, `resume`, `set_special_day`, `refresh_holidays`
+- Events: `simple_cover_plan_moved`, `simple_cover_plan_move_failed`
+
+Wall buttons stay normal HA automations. A movement triggered that way is detected as manual.
+
+### Troubleshooting and privacy
+*Settings → Devices & services → SimpleCoverPlan → ⋮ → Download diagnostics* contains the configuration
+and the last 1000 log lines (including entity names, check before sharing). For live messages use
+*Enable debug logging*.
+
+The integration works locally. Only if school holidays are enabled it asks
+[schulferien-api.de](https://schulferien-api.de) once a week, sending year and federal state.
+
+### Limitations
+School holidays for Germany only. No slat tilting and no covers without position. Frost and storm
+protection are convenience functions without guarantee and do not replace a safety cut-off of the motor.
+
+Bugs and ideas: [issues](https://github.com/SpaceRichard/ha-simple-cover-plan/issues)
+
+### Development
+Python 3.13 with `pytest-homeassistant-custom-component` and `home-assistant-frontend`: `python -m pytest`.
+Panel tests (Node 22 and jsdom): `node --test tests/js/panel.test.mjs`. Details in [CLAUDE.md](CLAUDE.md).
+
+## Lizenz / License
+[MIT](LICENSE)
