@@ -69,7 +69,8 @@ elsewhere and run both test suites on that copy.
 - A limit applies to decisions of plans with lower priority than the limit.
 - "Pause until plan change" ends when a different plan wins, not when a position changes.
 - Group "Off" = pause without end. Protection plans with `breaks_pause` (default) still apply.
-- Manual moves are detected by the expected target, not by the HA context.
+- Manual moves are detected by the expected target, not by the HA context. Real covers overshoot and settle
+  back (tests/controller/test_overshoot.py): a reversal within the tolerance of the target is not manual.
 - Random times are seeded per plan and day; never use unseeded randomness in the engine.
 - Protection: a failed sensor counts as met after 30 minutes. Sun release: a failed sensor counts as not met.
 - School holiday API dates: use the date part only, no time zone conversion.

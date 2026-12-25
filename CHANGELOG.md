@@ -2,6 +2,9 @@
 
 Package labels are the delivery rounds; the integration version is in `manifest.json`.
 
+## 3h (0.6.1)
+- Fix: covers that overshoot the target and settle back (for example 4 % then 5 %) were reported as moved by hand and paused.
+
 ## 3g (0.6.0)
 - A schedule's "Until" can be "No action": the cover stays until opened by hand; lower priority plans do not move it until the next start.
 - Removed the house setting "keep position" (old values are ignored).

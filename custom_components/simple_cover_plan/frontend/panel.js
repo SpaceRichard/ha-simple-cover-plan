@@ -1,6 +1,6 @@
 // SimpleCoverPlan configuration panel. One web component, no build step, no dependencies.
-import { STATE_NAMES, directionName, translate } from "./i18n.js?v=0.6.0";
-import * as M from "./model.js?v=0.6.0";
+import { STATE_NAMES, directionName, translate } from "./i18n.js?v=0.6.1";
+import * as M from "./model.js?v=0.6.1";
 
 const TABS = ["status", "covers", "groups", "plans", "priorities", "settings", "help"];
 const STATUS_REFRESH_MS = 15000;

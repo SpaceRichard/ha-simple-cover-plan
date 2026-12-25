@@ -27,6 +27,7 @@ _LOGGER = logging.getLogger(__name__)
 
 MOVE_TOLERANCE = 2  # percent; smaller position changes are ignored
 EXPECTATION_TIMEOUT = timedelta(minutes=5)
+SETTLE_TIME = timedelta(minutes=2)
 CHECK_RETRY_S = 30
 CHECK_MAX_WAIT_S = 180
 REPEATED_FAILURES = 3
@@ -73,6 +74,7 @@ class Controller:
         self._pending: dict[str, Callable[[], None]] = {}
         self._checks: dict[str, Callable[[], None]] = {}
         self._awaiting_check: dict[str, int] = {}
+        self._settling: dict[str, tuple[int, datetime]] = {}  # own target just reached, until when
 
     # ------------------------------------------------------------------ evaluation
 
@@ -286,7 +288,9 @@ class Controller:
                     # No known target: the next plan drives again, even to the same position. Marking
                     # the cover as seen also keeps the first real decision from being silently adopted.
                     self.state.last_targets[cover_id] = None
-                if new:
+                entries = self.state.history.get(cover_id)
+                # "moved by hand" already says that the cover is paused.
+                if new and not (decision.kind is DecisionKind.PAUSED and entries and entries[-1]["event"] == "manual"):
                     self._log(cover_id, decision.kind.value, plan=plan)
                 continue
             target = decision.position
@@ -428,15 +432,21 @@ class Controller:
                 origin = expected.start if expected.start is not None else previous
                 direction = (expected.target > origin) - (expected.target < origin)
                 step = position - previous
-                if direction and step * direction < 0:
+                # Covers often overshoot and settle back by a few percent: only a reversal that
+                # ends up away from the target counts.
+                if direction and step * direction < 0 and abs(position - expected.target) > check_tolerance():
                     self._start_pause(cover_id)  # moving away from our target
                     return
             reached = abs(position - expected.target) <= check_tolerance()
             if reached and not moving:
                 self._expected.pop(cover_id, None)
+                self._settling[cover_id] = (expected.target, now + SETTLE_TIME)
             elif not moving and expected.seen_movement and not reached:
                 self._start_pause(cover_id)  # stopped somewhere else
             return
+        settling = self._settling.get(cover_id)
+        if settling and now <= settling[1] and abs(position - settling[0]) <= check_tolerance():
+            return  # late correction around our own target
         if previous is not None and abs(position - previous) >= MOVE_TOLERANCE:
             self._start_pause(cover_id)
 
