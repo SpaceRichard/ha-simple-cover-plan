@@ -74,6 +74,11 @@ class HAHost:
             context=self.context,
         )
 
+    async def async_command(self, entity_id: str, command: str) -> None:
+        await self._hass.services.async_call(
+            "cover", f"{command}_cover", {"entity_id": entity_id}, blocking=False, context=self.context
+        )
+
     def call_later(self, delay_s: float, callback: Callable[[], Awaitable[None]]) -> Callable[[], None]:
         async def _run(_now: datetime) -> None:
             await callback()

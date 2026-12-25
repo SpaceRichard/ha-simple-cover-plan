@@ -1,11 +1,12 @@
 // SimpleCoverPlan configuration panel. One web component, no build step, no dependencies.
-import { STATE_NAMES, directionName, translate } from "./i18n.js?v=0.6.1";
-import * as M from "./model.js?v=0.6.1";
+import { STATE_NAMES, directionName, translate } from "./i18n.js?v=0.7.0";
+import * as M from "./model.js?v=0.7.0";
 
 const TABS = ["status", "covers", "groups", "plans", "priorities", "settings", "help"];
 const STATUS_REFRESH_MS = 15000;
 const SAVE_DELAY_MS = 400;
 const LIVE_THROTTLE_MS = 1000;
+const ICON_URL = new URL("./icon.png?v=0.7.0", import.meta.url).href;
 const SORT_KEY = "simple_cover_plan_cover_sort";
 const SENSOR_PREFIXES = ["sensor.", "binary_sensor.", "input_boolean.", "input_number.", "input_select.", "weather."];
 const CLASS_ORDER = ["temperature", "illuminance", "wind_speed", "humidity", "precipitation", "precipitation_intensity"];
@@ -13,7 +14,10 @@ const CLASS_ORDER = ["temperature", "illuminance", "wind_speed", "humidity", "pr
 const STYLE = `
 :host { display:block; font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); color: var(--primary-text-color); background: var(--primary-background-color); min-height:100vh; box-sizing:border-box; }
 header { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; padding:12px 16px; background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, #fff); position:sticky; top:0; z-index:2; }
-h1 { font-size:20px; margin:0; font-weight:500; }
+h1 { font-size:20px; margin:0; font-weight:500; display:flex; align-items:center; gap:8px; }
+.logo { width:32px; height:32px; }
+.row.top { align-items:flex-start; }
+button.fold { background:none; border:0; color:inherit; font:inherit; font-size:16px; font-weight:500; cursor:pointer; text-align:left; padding:0; }
 nav { display:flex; flex-wrap:wrap; gap:4px; }
 nav button { background:transparent; color:inherit; border:0; border-bottom:2px solid transparent; padding:6px 10px; cursor:pointer; font-size:14px; }
 nav button.active { border-bottom-color: currentColor; font-weight:600; }
@@ -419,6 +423,12 @@ export class SimpleCoverPlanPanel extends HTMLElement {
         root = "settings";
         break;
       }
+      case "stage-mode": {
+        const plan = model.plans[Number(d.plan)];
+        const position = plan.stage?.position ?? 30;
+        plan.stage = el.value === "none" ? null : el.value === "time" ? { position, time: "09:00" } : { position, minutes: 30 };
+        break;
+      }
       case "plan-type": {
         const help = this.shadowRoot.getElementById("type-help");
         if (help) help.textContent = this._t(`plans.type_help.${el.value}`);
@@ -467,6 +477,12 @@ export class SimpleCoverPlanPanel extends HTMLElement {
         if (d.tab === "plans") this._refreshPreview();
         if (d.tab === "settings") this._reloadSettings();
         return;
+      case "fold-group": {
+        const key = `sg:${d.id}`;
+        if (this._collapsed.has(key)) this._collapsed.delete(key);
+        else this._collapsed.add(key);
+        return this._render();
+      }
       case "refresh":
         return this._refreshStatus();
       case "pause":
@@ -586,7 +602,7 @@ export class SimpleCoverPlanPanel extends HTMLElement {
 
   _renderShell() {
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>
-      <header><h1>${M.esc(this._t("app.title"))}</h1><nav id="nav"></nav></header>
+      <header><h1><img class="logo" alt="" src="${M.esc(ICON_URL)}">${M.esc(this._t("app.title"))}</h1><nav id="nav"></nav></header>
       <div id="banner"></div><main id="main"></main>`;
     this._render();
   }
@@ -616,6 +632,7 @@ export class SimpleCoverPlanPanel extends HTMLElement {
     this._fillPreview();
     this._fillRelease();
     this._fillPresence();
+    this._fillSummaries();
   }
 
   _fillLive() {
@@ -811,7 +828,10 @@ export class SimpleCoverPlanPanel extends HTMLElement {
     const grouped = new Set(model.groups.flatMap((g) => g.members));
     const sections = model.groups
       .filter((g) => g.members.length)
-      .map((g) => `<div class="card"><div class="row"><h2 class="grow" style="margin:0">${M.esc(g.name || g.id)}</h2>${this._groupControls(g)}</div>${g.members.map((id) => this._coverRow(id)).join("")}</div>`);
+      .map((g) => {
+        const closed = this._collapsed.has(`sg:${g.id}`);
+        return `<div class="card"><div class="row"><button class="fold grow" data-action="fold-group" data-id="${M.esc(g.id)}" aria-expanded="${!closed}">${closed ? "▸" : "▾"} ${M.esc(g.name || g.id)} <span class="badge">${g.members.length}</span></button>${this._groupControls(g)}</div>${closed ? "" : g.members.map((id) => this._coverRow(id)).join("")}</div>`;
+      });
     const loose = model.covers.filter((c) => !grouped.has(c.id));
     if (loose.length) {
       sections.push(`<div class="card"><h2>${M.esc(this._t("status.other"))}</h2>${loose.map((c) => this._coverRow(c.id)).join("")}</div>`);
@@ -835,7 +855,7 @@ export class SimpleCoverPlanPanel extends HTMLElement {
     if (!cover) return "";
     const d = this._status?.covers?.[coverId];
     const state = this._states()[cover.entity];
-    const now = state?.attributes?.current_position;
+    const now = d?.timed ? (d.current ?? undefined) : state?.attributes?.current_position;
     const badges = [];
     if (d?.paused) badges.push(`<span class="badge warn">${M.esc(this._t("status.paused"))}</span>`);
     if (d?.kind === "hold") badges.push(`<span class="badge warn">${M.esc(this._t("status.hold"))}</span>`);
@@ -847,7 +867,7 @@ export class SimpleCoverPlanPanel extends HTMLElement {
     const button = d?.paused
       ? `<button class="action secondary small" data-action="resume" data-entity="${M.esc(cover.entity)}">${M.esc(this._t("status.resume"))}</button>`
       : `<button class="action secondary small" data-action="pause" data-entity="${M.esc(cover.entity)}">${M.esc(this._t("status.pause"))}</button>`;
-    return `<div class="row"><div class="grow">${this._icon(coverId)}<strong>${M.esc(M.coverLabel(cover))}</strong>
+    return `<div class="row top"><div class="grow">${this._icon(coverId)}<strong>${M.esc(M.coverLabel(cover))}</strong>
         <div class="muted">${now !== undefined ? `${M.esc(this._t("status.now"))} ${M.esc(now)} % ` : ""}${target} · ${why}</div>
         <details data-open="why:${M.esc(coverId)}" ${this._open.has(`why:${coverId}`) ? "open" : ""}><summary>${M.esc(this._t("status.details"))}</summary><ul class="chain">${chain}</ul>${this._nextAndHistory(d)}</details></div>
         ${badges.join("")}${button}</div>`;
@@ -921,9 +941,19 @@ export class SimpleCoverPlanPanel extends HTMLElement {
         ${this._field(this._t("covers.entity"), `<span class="muted">${M.esc(cover.entity)}</span>`)}
         ${this._field(this._t("covers.orientation"), this._select(`${p}.orientation`, cover.orientation || "", orientation, "optstr"))}
         ${this._field(this._t("covers.depth"), this._input(`${p}.depth`, cover.depth, "float", { type: "number" }))}
-        ${this._field(this._t("covers.window_bottom"), this._input(`${p}.window_bottom`, cover.window_bottom, "float", { type: "number" }))}
-        ${this._field(this._t("covers.window_top"), this._input(`${p}.window_top`, cover.window_top, "float", { type: "number" }))}
+        ${this._field(this._t(cover.skylight ? "covers.sill" : "covers.window_bottom"), this._input(`${p}.window_bottom`, cover.window_bottom, "float", { type: "number" }))}
+        ${cover.skylight
+          ? this._field(this._t("covers.window_length"), this._input(`${p}.window_length`, cover.window_length ?? 120, "float", { type: "number" })) +
+            this._field(this._t("covers.pitch"), this._input(`${p}.pitch`, cover.pitch ?? 45, "float", { type: "number", attrs: 'min="1" max="90"' }))
+          : this._field(this._t("covers.window_top"), this._input(`${p}.window_top`, cover.window_top, "float", { type: "number" }))}
+        <label><input type="checkbox" data-path="${p}.skylight" data-kind="bool" data-rerender="1" ${cover.skylight ? "checked" : ""}> ${M.esc(this._t("covers.skylight"))}</label>
+        ${this._field(this._t("covers.drive"), this._select(`${p}.drive`, cover.drive || "position", ["position", "time"].map((v) => [v, this._t(`covers.drive.${v}`)]), "str", 'data-rerender="1"'))}
+        ${cover.drive === "time"
+          ? this._field(this._t("covers.travel_up"), this._input(`${p}.travel_up_s`, cover.travel_up_s ?? 30, "float", { type: "number", attrs: 'min="1"' })) +
+            this._field(this._t("covers.travel_down"), this._input(`${p}.travel_down_s`, cover.travel_down_s ?? 30, "float", { type: "number", attrs: 'min="1"' }))
+          : ""}
       </div>
+      ${cover.drive === "time" ? `<p class="muted">${M.esc(this._t("covers.time_help"))}</p>` : ""}
       <details><summary>${M.esc(this._t("common.advanced"))}</summary><div class="fields2">
         ${this._field(this._t("covers.view_range"), this._input(`${p}.view_range`, cover.view_range, "float", { type: "number" }))}
         ${this._field(this._t("covers.min_position"), this._position(`${p}.min_position`, cover.min_position))}
@@ -958,7 +988,7 @@ export class SimpleCoverPlanPanel extends HTMLElement {
       .join("");
     const free = this._model.covers.filter((c) => !group.members.includes(c.id));
     const addMember = free.length
-      ? `<div class="row"><select id="add-member-${M.esc(group.id)}" class="grow">${free.map((c) => `<option value="${M.esc(c.id)}">${M.esc(M.coverLabel(c))}</option>`).join("")}</select>
+      ? `<div class="row"><select id="add-member-${M.esc(group.id)}" class="grow"><option value="">${M.esc(this._t("common.choose"))}</option>${free.map((c) => `<option value="${M.esc(c.id)}">${M.esc(M.coverLabel(c))}</option>`).join("")}</select>
          <button class="action small" data-action="add-member" data-group="${M.esc(group.id)}">${M.esc(this._t("groups.add_member"))}</button></div>`
       : "";
     return `<div class="card"><details data-open="${key}" ${this._open.has(key) ? "open" : ""}>
@@ -1053,26 +1083,60 @@ export class SimpleCoverPlanPanel extends HTMLElement {
       ${plan ? `<div class="preview" data-preview="${M.esc(plan.id)}"></div>` : ""}`;
   }
 
+  // Staged opening: a step in between at the end of the window, fully open later.
+  _stage(plan, i) {
+    const p = `plans.${i}.stage`;
+    const stage = plan.stage;
+    const mode = !stage ? "none" : stage.time !== undefined ? "time" : "minutes";
+    const options = ["none", "minutes", "time"].map((v) => `<option value="${v}" ${v === mode ? "selected" : ""}>${M.esc(this._t(`plans.stage.${v}`))}</option>`).join("");
+    const fields = !stage
+      ? ""
+      : `${this._field(this._t("plans.stage_position"), this._position(`${p}.position`, stage.position))}
+         ${mode === "time"
+           ? this._field(this._t("plans.stage_at"), this._input(`${p}.time`, stage.time, "str", { type: "time" }))
+           : this._field(this._t("plans.stage_after"), this._input(`${p}.minutes`, stage.minutes, "int", { type: "number", attrs: 'min="1" max="720"' }))}
+         <div class="muted">${M.esc(this._t("plans.stage_help"))}</div>`;
+    return `${this._field(this._t("plans.stage_label"), `<select data-change="stage-mode" data-plan="${i}">${options}</select>`)}${fields}`;
+  }
+
+  _specText(spec) {
+    if (!spec) return this._t("plans.kind.none");
+    if (spec.sun === undefined) return spec.time;
+    const offset = spec.offset ? ` ${spec.offset > 0 ? "+" : "−"}${Math.abs(spec.offset)} min` : "";
+    return `${this._t(`plans.event.${spec.sun}`)}${offset}`;
+  }
+
+  _fillSummaries() {
+    for (const el of this.shadowRoot.querySelectorAll("[data-summary]")) {
+      const row = M.getPath(this._model, el.dataset.summary);
+      if (row) el.textContent = `${this._specText(row.start)} → ${this._specText(row.end)}`;
+    }
+  }
+
   _scheduleBody(plan, i) {
     const p = `plans.${i}`;
     const close = plan.position === 0;
     const startLabel = close ? this._t("plans.from_close") : this._t("plans.from_drive", { position: plan.position });
-    const endLabel = close ? this._t("plans.until_open") : this._t("plans.until_end");
+    const endLabel = plan.position < 100 ? this._t("plans.until_open") : this._t("plans.until_end");
     const rows = M.DAY_TYPES.map((day) => {
       const row = plan.rows[day];
       const locked = day === "workday";
       const check = `<label><input type="checkbox" data-change="toggle-row" data-plan="${i}" data-day="${day}" ${row ? "checked" : ""} ${locked ? "disabled" : ""}> <strong>${M.esc(this._t(`daytype.${day}`))}</strong></label>`;
-      const times = row ? `${this._timeSpec(`${p}.rows.${day}.start`, row.start, startLabel)}${this._timeSpec(`${p}.rows.${day}.end`, row.end, endLabel, { allowNone: true })}` : "";
+      const key = `row:${plan.id}:${day}`;
+      const times = row
+        ? `<details data-open="${M.esc(key)}" ${this._open.has(key) ? "open" : ""}><summary><span class="muted" data-summary="${p}.rows.${day}"></span></summary>
+           ${this._timeSpec(`${p}.rows.${day}.start`, row.start, startLabel)}${this._timeSpec(`${p}.rows.${day}.end`, row.end, endLabel, { allowNone: true })}</details>`
+        : "";
       return `<div class="row"><div class="grow">${check}${times}</div></div>`;
     }).join("");
-    return this._ifThen(rows, this._driveTo(`${p}.position`, plan.position, plan));
+    return this._ifThen(rows, this._driveTo(`${p}.position`, plan.position, plan) + this._stage(plan, i));
   }
 
   _specialBody(plan, p) {
     const when = `<div class="fields">${this._field(this._t("plans.date_start"), this._monthDay(`${p}.date_start`, plan.date_start))}
       ${this._field(this._t("plans.date_end"), this._monthDay(`${p}.date_end`, plan.date_end))}</div>
       ${this._timeSpec(`${p}.row.start`, plan.row.start, this._t("plans.start"))}${this._timeSpec(`${p}.row.end`, plan.row.end, this._t("plans.end"))}`;
-    return this._ifThen(when, this._driveTo(`${p}.position`, plan.position, plan));
+    return this._ifThen(when, this._driveTo(`${p}.position`, plan.position, plan) + this._stage(plan, this._model.plans.indexOf(plan)));
   }
 
   _conditions(plan, i) {
@@ -1181,8 +1245,10 @@ export class SimpleCoverPlanPanel extends HTMLElement {
           <button class="action danger small" data-action="delete-assignment" data-id="${M.esc(a.id)}">✕</button></div>`;
       })
       .join("");
-    const add = model.plans.length
-      ? `<div class="row"><select class="grow">${model.plans.map((p) => `<option value="${M.esc(p.id)}">${M.esc(p.name)} (${M.esc(this._t(`plans.type.${p.type}`))})</option>`).join("")}</select>
+    const used = new Set(M.assignmentsFor(model, target).map((a) => a.plan_id));
+    const open = model.plans.filter((p) => !used.has(p.id));
+    const add = open.length
+      ? `<div class="row"><select class="grow"><option value="">${M.esc(this._t("common.choose"))}</option>${open.map((p) => `<option value="${M.esc(p.id)}">${M.esc(p.name)} (${M.esc(this._t(`plans.type.${p.type}`))})</option>`).join("")}</select>
          <button class="action small" data-action="add-assignment" ${attrs}>${M.esc(this._t("common.add"))}</button></div>`
       : "";
     return `${rows || `<p class="muted">${M.esc(this._t("prio.none"))}</p>`}${add}`;

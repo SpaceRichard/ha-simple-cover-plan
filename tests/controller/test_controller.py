@@ -53,6 +53,10 @@ class FakeHost:
         self.calls.append((entity_id, position))
         self.covers[entity_id] = CoverInfo(position, False)
 
+    async def async_command(self, entity_id, command):
+        self.commands = getattr(self, "commands", [])
+        self.commands.append((entity_id, command))
+
     def call_later(self, delay_s, callback):
         entry = {"at": self._now + timedelta(seconds=delay_s), "cb": callback, "cancelled": False, "delay": delay_s}
         self.scheduled.append(entry)

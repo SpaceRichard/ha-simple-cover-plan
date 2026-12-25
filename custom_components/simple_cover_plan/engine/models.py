@@ -113,12 +113,46 @@ class Cover:
     depth: float = 100.0  # cm the sun may reach into the room
     min_position: int = 0
     min_delta: int = 10
-    drive: str = "position"  # later also "command" (open/close/stop only)
+    drive: str = "position"  # "position", or "time" (open/close/stop only, position estimated)
     enabled: bool = True
+    travel_up_s: float = 30.0  # only for drive "time"
+    travel_down_s: float = 30.0
+    skylight: bool = False  # roof window: window_bottom is the sill height above the floor
+    pitch: float = 45.0  # roof pitch in degrees against the horizontal
+    window_length: float = 120.0  # cm along the slope
 
     def __post_init__(self) -> None:
         _check_pos(self.min_position, "min_position")
         _check_pos(self.min_delta, "min_delta")
+        if self.drive not in ("position", "time"):
+            raise ValueError(f"Unknown drive: {self.drive}")
+        if self.drive == "time" and (self.travel_up_s <= 0 or self.travel_down_s <= 0):
+            raise ValueError("Travel times must be greater than 0")
+        if self.skylight and (not 0 < self.pitch <= 90 or self.window_length <= 0):
+            raise ValueError("A roof window needs a pitch (1-90) and a length")
+
+
+@dataclass(frozen=True)
+class Stage:
+    """Staged opening: at the end of the window drive to ``position`` first, open fully later."""
+
+    position: int
+    minutes: int | None = None
+    time: time | None = None
+
+    def __post_init__(self) -> None:
+        _check_pos(self.position, "stage position")
+        if (self.minutes is None) == (self.time is None):
+            raise ValueError("Staged opening needs either minutes or a time")
+        if self.minutes is not None and not 1 <= self.minutes <= 720:
+            raise ValueError("Staged opening: 1 to 720 minutes")
+
+    def until(self, end: datetime) -> datetime:
+        """When to open fully. A clock time that is not after ``end`` means: open right away."""
+        if self.minutes is not None:
+            return end + timedelta(minutes=self.minutes)
+        assert self.time is not None
+        return max(end, datetime.combine(end.date(), self.time, tzinfo=end.tzinfo))
 
 
 @dataclass(frozen=True)
@@ -137,6 +171,7 @@ class SchedulePlan:
     rows: Mapping[DayType, TimeRow]
     position: int = 0
     default_priority: int = 40
+    stage: Stage | None = None
 
     def __post_init__(self) -> None:
         _check_pos(self.position, "position")
@@ -153,6 +188,7 @@ class SpecialPlan:
     row: TimeRow
     position: int = 100
     default_priority: int = 60
+    stage: Stage | None = None
 
     def __post_init__(self) -> None:
         _check_pos(self.position, "position")

@@ -2,6 +2,12 @@
 
 Package labels are the delivery rounds; the integration version is in `manifest.json`.
 
+## 0.7.0
+- Covers without position feedback: control by travel time (position estimated).
+- Roof windows: sill height, window length and pitch for sun protection.
+- Staged opening for schedules and special plans.
+- Panel: logo in the header, one summary line per day type, foldable groups in the status, “Please choose” in add fields, corrected texts.
+
 ## 3i (0.6.1)
 - README in German and English with logo and manual installation (Marketplace later).
 - Brand images, MIT license, minimum Home Assistant 2026.11.0. No code change.

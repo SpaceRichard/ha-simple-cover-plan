@@ -1,7 +1,7 @@
 # CLAUDE.md – SimpleCoverPlan
 
 Home Assistant custom integration (`simple_cover_plan`) that controls covers with plans.
-Replaces a Node-RED setup. State: integration 0.6.0 with panel, user testing on a real system.
+Replaces a Node-RED setup. State: integration 0.7.0 with panel, user testing on a real system.
 
 ## Motto: Simple
 
@@ -61,6 +61,9 @@ elsewhere and run both test suites on that copy.
 ## Behaviour that must not change by accident
 
 - A new target is remembered even when no movement is needed (see tests/controller/test_history.py).
+- Timed covers (drive "time") have no position: `Controller.cover_info` returns the estimate,
+  `on_timed_state` handles operation by hand. Never read `host.cover_info` for their position.
+- `frontend/icon.png` is a copy of `brand/icon.png`.
 - Positions as in HA: 0 closed, 100 open. End positions are driven even below the minimum delta.
 - First sight of a cover never moves it (the decision is only remembered).
 - A `KEEP` decision (schedule end "no action") sets `last_targets[cover] = None`, so the next plan drives again.
@@ -102,7 +105,7 @@ elsewhere and run both test suites on that copy.
 
 - Protection plans show sensor values but no "triggered: yes/no" line yet.
 - Priorities use arrow buttons, no drag and drop.
-- Command drive for covers without position (roof windows), to be designed with the user.
+- Timed covers and roof windows: not yet verified on a real device.
 - Predefined public holidays (later version).
 - Real devices: manual detection, random times, end "no action". Target HA 2026.12 (tests run on 2026.2.3).
 - hassfest, HACS publication.

@@ -29,6 +29,8 @@ komplizierter werden. Alles besteht aus vier Bausteinen:
 ### Funktionen
 - **Zeitplan** je Tagestyp: Uhrzeit oder Sonnenereignis mit Versatz, optional Zufall. „Bis: Keine Aktion“
   lässt den Rollladen zu, bis er von Hand geöffnet wird.
+- **Zeitsteuerung** für Cover ohne Positionsrückmeldung und **Dachfenster** mit Neigung.
+- **Gestaffeltes Öffnen:** erst eine Zwischenhöhe, später ganz auf.
 - **Sonnenschutz:** berechnet aus Sonnenstand und Fenster oder feste Position, mit Saison,
   Sensor-Bedingungen und Mindestposition.
 - **Sonderplan** für einen Zeitraum (z. B. Advent) und **Schutzplan** (Frost, Sturm, Alarm) mit
@@ -40,7 +42,7 @@ komplizierter werden. Alles besteht aus vier Bausteinen:
 
 ### Voraussetzungen
 - Home Assistant 2026.11.0 oder neuer (die automatisierten Tests laufen mit 2026.2.3)
-- Cover-Entities, die eine **Position** melden und anfahren können. Positionen wie in HA: 0 % zu, 100 % offen.
+- Cover-Entities mit **Position**, oder mit Öffnen, Schließen und Stop (dann Zeitsteuerung). Positionen wie in HA: 0 % zu, 100 % offen.
 
 ### Installation
 **Manuell** (derzeit der einzige Weg):
@@ -95,7 +97,7 @@ Die Integration arbeitet lokal. Nur wenn Schulferien aktiviert sind, wird wöche
 [schulferien-api.de](https://schulferien-api.de) mit Jahr und Bundesland abgefragt.
 
 ### Grenzen
-Nur Deutschland bei den Schulferien. Keine Lamellenverstellung und keine Cover ohne Position.
+Nur Deutschland bei den Schulferien. Keine Lamellenverstellung. Cover ohne Positionsrückmeldung werden über Laufzeiten geschätzt.
 Frost- und Sturmschutz sind Komfortfunktionen ohne Gewähr und ersetzen keine Sicherheitsabschaltung
 am Antrieb.
 
@@ -119,6 +121,8 @@ complex. It consists of four building blocks:
 ### Features
 - **Schedule** per day type: clock time or sun event with offset, optional randomness. “Until: No action”
   leaves the cover closed until it is opened by hand.
+- **Control by travel time** for covers without position feedback, and **roof windows** with pitch.
+- **Staged opening:** a step in between first, fully open later.
 - **Sun protection:** calculated from sun position and window, or a fixed position, with season,
   sensor conditions and a minimum position.
 - **Special plan** for a date range (for example Advent) and **protection plan** (frost, storm, alarm)
@@ -130,7 +134,7 @@ complex. It consists of four building blocks:
 
 ### Requirements
 - Home Assistant 2026.11.0 or newer (the automated tests run on 2026.2.3)
-- Cover entities that report and accept a **position**. Positions as in HA: 0 % closed, 100 % open.
+- Cover entities with a **position**, or with open, close and stop (then control by time). Positions as in HA: 0 % closed, 100 % open.
 
 ### Installation
 **Manual** (currently the only way):
@@ -185,7 +189,7 @@ The integration works locally. Only if school holidays are enabled it asks
 [schulferien-api.de](https://schulferien-api.de) once a week, sending year and federal state.
 
 ### Limitations
-School holidays for Germany only. No slat tilting and no covers without position. Frost and storm
+School holidays for Germany only. No slat tilting. Covers without position feedback are estimated from travel times. Frost and storm
 protection are convenience functions without guarantee and do not replace a safety cut-off of the motor.
 
 Bugs and ideas: [issues](https://github.com/SpaceRichard/ha-simple-cover-plan/issues)

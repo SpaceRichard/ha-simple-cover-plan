@@ -67,6 +67,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: SimpleCoverPlanConfigEn
         async_remove_panel(hass)
         coordinator = entry.runtime_data
         coordinator.async_remove_listeners()
+        await coordinator.controller.async_stop_all()
         coordinator.controller.shutdown()
         await coordinator.state_store.async_save(coordinator.controller.state.to_dict())
     return unloaded

@@ -17,6 +17,11 @@ def sun_in_view(cover: Cover, azimuth: float, elevation: float, min_elevation: f
     """Does the sun shine onto the window (inside the view range and above the minimum height)?"""
     if cover.orientation is None or elevation < min_elevation:
         return False
+    if cover.skylight:
+        # The sun hits the tilted pane if it is in front of its plane (independent of the view range).
+        delta = math.radians(angle_diff(azimuth, bearing(cover.orientation)))
+        height, pitch = math.radians(elevation), math.radians(cover.pitch)
+        return math.cos(height) * math.cos(delta) * math.sin(pitch) + math.sin(height) * math.cos(pitch) > 1e-6
     delta = abs(angle_diff(azimuth, bearing(cover.orientation)))
     return delta <= cover.view_range and delta < 90.0
 
@@ -32,12 +37,28 @@ def shading_position(
     """
     if not sun_in_view(cover, azimuth, elevation, min_elevation):
         return None
+    if cover.skylight:
+        return _skylight_position(cover, azimuth, elevation, min_position)
     span = cover.window_top - cover.window_bottom
     if span <= 0:
         return None
     delta = angle_diff(azimuth, bearing(cover.orientation or "N"))
     edge = cover.depth * math.tan(math.radians(elevation)) / math.cos(math.radians(delta))
     percent = round((edge - cover.window_bottom) / span * 100.0)
+    if percent >= 100:
+        return None
+    return int(max(percent, cover.min_position, min_position, 0))
+
+
+def _skylight_position(cover: Cover, azimuth: float, elevation: float, min_position: int) -> int | None:
+    """Roof window: the blind closes from the top. With c = cos(delta)/tan(elevation), sill height u
+    and pitch b, an open length s lets the sun reach s*cos(b) + (u + s*sin(b))*c into the room,
+    measured from the lower edge of the window."""
+    delta = math.radians(angle_diff(azimuth, bearing(cover.orientation or "N")))
+    pitch = math.radians(cover.pitch)
+    c = math.cos(delta) / math.tan(math.radians(elevation))
+    open_length = (cover.depth - cover.window_bottom * c) / (math.cos(pitch) + c * math.sin(pitch))
+    percent = round(open_length / cover.window_length * 100.0)
     if percent >= 100:
         return None
     return int(max(percent, cover.min_position, min_position, 0))

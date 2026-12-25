@@ -106,6 +106,13 @@ class SimpleCoverPlanCoordinator(DataUpdateCoordinator[dict[str, Decision]]):
         cover_id = self._entity_to_cover.get(entity_id)
         if cover_id is None or event.data["new_state"] is None:
             return
+        cover = self.controller.model.covers.get(cover_id)
+        if cover is not None and cover.drive == "time":
+            state = event.data["new_state"].state
+            old = event.data.get("old_state")
+            if old is None or old.state != state:
+                self.controller.on_timed_state(cover_id, None if state in ("unavailable", "unknown") else state)
+            return
         info = self.controller.host.cover_info(entity_id)
         self.controller.on_cover_state(cover_id, info.position if info else None, info.moving if info else False)
 

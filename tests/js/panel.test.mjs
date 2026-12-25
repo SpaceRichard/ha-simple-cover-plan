@@ -158,7 +158,7 @@ test("names are escaped (no HTML injection)", async () => {
   model.covers[0].name = '<img src=x onerror="window.hacked=1">';
   const { panel } = setup({ model });
   await tick(10);
-  assert.equal($$(panel, "img").length, 0);
+  assert.equal($$(panel, "img:not(.logo)").length, 0);
   assert.ok(!dom.window.hacked);
   assert.match($(panel, "main").textContent, /<img src=x/);
 });
@@ -851,4 +851,67 @@ test("schedule end offers “No action”, only there, and saves it as null", as
   change(select("end"), "time");
   await panel.saveNow();
   assert.deepEqual(lastSaved(calls).plans[0].rows.workday.end, { time: "19:00" });
+});
+
+// ------------------------------------------------------------------ 0.7.0
+
+test("header shows the icon and the product name", async () => {
+  const { panel } = setup();
+  await tick(10);
+  assert.match($(panel, "h1 img.logo").src, /icon\.png/);
+  assert.equal($(panel, "h1").textContent, "SimpleCoverPlan");
+});
+
+test("status groups fold and stay folded", async () => {
+  const { panel } = setup();
+  await tick(10);
+  click(panel, "fold-group", { id: "g1" });
+  assert.ok(!/Example 1/.test($(panel, "main").textContent));
+  click(panel, "refresh");
+  await tick(10);
+  assert.ok(!/Example 1/.test($(panel, "main").textContent));
+  click(panel, "fold-group", { id: "g1" });
+  assert.match($(panel, "main").textContent, /Example 1/);
+});
+
+test("add fields start empty and hide plans that are already assigned", async () => {
+  const model = baseModel();
+  model.plans.push({ ...M.newPlan("schedule", "Other"), id: "other" });
+  const { panel } = setup({ model });
+  await tick(10);
+  tab(panel, "priorities");
+  const button = $$(panel, '[data-action="add-assignment"]').find((b) => b.dataset.kind === "group");
+  const select = button.closest(".row").querySelector("select");
+  assert.equal(select.value, "");
+  assert.deepEqual([...select.options].map((o) => o.value), ["", "other"]);
+});
+
+test("plans show one summary line per day type, and staged opening is saved", async () => {
+  const { panel, calls } = setup();
+  await tick(10);
+  tab(panel, "plans");
+  assert.equal($(panel, '[data-summary="plans.0.rows.workday"]').textContent, "19:00 → 07:00");
+  assert.ok(!$(panel, '[data-open="row:night:workday"]').open);
+  change($(panel, '[data-change="stage-mode"]'), "minutes");
+  change($(panel, '[data-path="plans.0.stage.position"]'), "30");
+  change($(panel, '[data-path="plans.0.stage.minutes"]'), "45");
+  await panel.saveNow();
+  assert.deepEqual(lastSaved(calls).plans[0].stage, { position: 30, minutes: 45 });
+  change($(panel, '[data-change="stage-mode"]'), "none");
+  await panel.saveNow();
+  assert.equal(lastSaved(calls).plans[0].stage, null);
+});
+
+test("covers: time control and roof window show their fields", async () => {
+  const { panel, calls } = setup();
+  await tick(10);
+  tab(panel, "covers");
+  assert.ok(!$(panel, '[data-path="covers.0.travel_up_s"]'));
+  change($(panel, '[data-path="covers.0.drive"]'), "time");
+  change($(panel, '[data-path="covers.0.travel_up_s"]'), "25");
+  change($(panel, '[data-path="covers.0.skylight"]'), true);
+  change($(panel, '[data-path="covers.0.pitch"]'), "38");
+  await panel.saveNow();
+  const cover = lastSaved(calls).covers[0];
+  assert.deepEqual([cover.drive, cover.travel_up_s, cover.skylight, cover.pitch], ["time", 25, true, 38]);
 });

@@ -22,6 +22,7 @@ from .models import (
     ProtectionPlan,
     SchedulePlan,
     SpecialPlan,
+    Stage,
     SunPlan,
     Target,
     TimeRow,
@@ -120,17 +121,37 @@ def _conditions_with_migration(data: dict[str, Any], kind: str) -> tuple[tuple[C
     return tuple(items), combine
 
 
+def _stage_to_dict(stage: Stage | None) -> dict[str, Any] | None:
+    if stage is None:
+        return None
+    if stage.minutes is not None:
+        return {"position": stage.position, "minutes": stage.minutes}
+    return {"position": stage.position, "time": _time_to_str(stage.time)}
+
+
+def _stage_from_dict(data: dict[str, Any] | None) -> Stage | None:
+    if not data:
+        return None
+    return Stage(
+        position=int(data["position"]),
+        minutes=int(data["minutes"]) if data.get("minutes") is not None else None,
+        time=_str_to_time(data["time"]) if data.get("time") else None,
+    )
+
+
 def plan_to_dict(plan: Any) -> dict[str, Any]:
     base = {"id": plan.id, "name": plan.name, "default_priority": plan.default_priority}
     if isinstance(plan, SchedulePlan):
         return base | {
             "type": "schedule",
+            "stage": _stage_to_dict(plan.stage),
             "position": plan.position,
             "rows": {day_type.value: _row_to_dict(row) for day_type, row in plan.rows.items()},
         }
     if isinstance(plan, SpecialPlan):
         return base | {
             "type": "special",
+            "stage": _stage_to_dict(plan.stage),
             "position": plan.position,
             "date_start": _md(plan.date_start),
             "date_end": _md(plan.date_end),
@@ -173,12 +194,15 @@ def plan_from_dict(data: dict[str, Any]):
         common["default_priority"] = int(data["default_priority"])
     if kind == "schedule":
         rows = {DayType(key): _row_from_dict(value) for key, value in data["rows"].items()}
-        return SchedulePlan(rows=rows, position=int(data.get("position", 0)), **common)
+        return SchedulePlan(
+            rows=rows, position=int(data.get("position", 0)), stage=_stage_from_dict(data.get("stage")), **common
+        )
     if kind == "special":
         return SpecialPlan(
             date_start=tuple(data["date_start"]),
             date_end=tuple(data["date_end"]),
             row=_row_from_dict(data["row"]),
+            stage=_stage_from_dict(data.get("stage")),
             position=int(data.get("position", 100)),
             **common,
         )
@@ -225,7 +249,8 @@ def model_to_dict(model: Model) -> dict[str, Any]:
                 "id": c.id, "entity": c.entity, "name": c.name, "orientation": c.orientation,
                 "view_range": c.view_range, "window_bottom": c.window_bottom, "window_top": c.window_top,
                 "depth": c.depth, "min_position": c.min_position, "min_delta": c.min_delta,
-                "drive": c.drive, "enabled": c.enabled,
+                "drive": c.drive, "enabled": c.enabled, "travel_up_s": c.travel_up_s, "travel_down_s": c.travel_down_s,
+                "skylight": c.skylight, "pitch": c.pitch, "window_length": c.window_length,
             }
             for c in model.covers.values()
         ],  # fmt: skip
@@ -264,6 +289,9 @@ def model_from_dict(data: dict[str, Any]) -> Model:
                 depth=float(item.get("depth", 100.0)), min_position=int(item.get("min_position", 0)),
                 min_delta=int(item.get("min_delta", 10)), drive=item.get("drive", "position"),
                 enabled=bool(item.get("enabled", True)),
+                travel_up_s=float(item.get("travel_up_s", 30)), travel_down_s=float(item.get("travel_down_s", 30)),
+                skylight=bool(item.get("skylight", False)), pitch=float(item.get("pitch", 45)),
+                window_length=float(item.get("window_length", 120)),
             )  # fmt: skip
             if cover.id in model.covers:
                 raise ValueError(f"Duplicate cover id: {cover.id}")

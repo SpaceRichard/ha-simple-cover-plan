@@ -90,7 +90,9 @@ def sun_conditions_met(plan: SunPlan, ctx: Context) -> bool:
 def evaluate_plan(plan: AnyPlan, cover: Cover, ctx: Context) -> Outcome:
     match plan:
         case SchedulePlan():
-            state = window_state(plan.rows, ctx, key=plan.id)
+            state = window_state(plan.rows, ctx, key=plan.id, stage=plan.stage)
+            if state == "stage":
+                return Outcome("position", position=plan.stage.position, detail="staged")
             if state == "in":
                 return Outcome("position", position=plan.position, detail="in_window")
             if state == "keep":
@@ -98,8 +100,13 @@ def evaluate_plan(plan: AnyPlan, cover: Cover, ctx: Context) -> Outcome:
             return Outcome("nothing", detail="outside_window")
         case SpecialPlan():
             rows = {DayType.WORKDAY: plan.row}
-            if window_state(rows, ctx, lambda d: month_day_in_range(d, plan.date_start, plan.date_end), plan.id) == "in":
+            state = window_state(
+                rows, ctx, lambda d: month_day_in_range(d, plan.date_start, plan.date_end), plan.id, plan.stage
+            )
+            if state == "in":
                 return Outcome("position", position=plan.position, detail="in_window")
+            if state == "stage":
+                return Outcome("position", position=plan.stage.position, detail="staged")
             return Outcome("nothing", detail="outside_window")
         case SunPlan():
             enabled = ctx.triggered.get(plan.id)

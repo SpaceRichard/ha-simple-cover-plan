@@ -1,6 +1,6 @@
-# SimpleCoverPlan – Konzept (kompakt, Stand 3g)
+# SimpleCoverPlan – Konzept (kompakt, Stand 0.7.0)
 
-Kompakte Fassung des Konzeptdokuments, passend zum Code 0.6.0.
+Kompakte Fassung des Konzeptdokuments, passend zum Code 0.7.0.
 
 ## Leitsatz
 **Simple.** Funktionen dürfen dazukommen, die Lösung darf funktionaler werden, nie komplexer.
@@ -22,6 +22,13 @@ Gute Standardwerte. Jede Entscheidung ist erklärbar. Neue Konzepte kommen nicht
 - **Sonderplan:** Zeitplan für einen wiederkehrenden Datumsbereich.
 - **Schutzplan:** Bedingungen; Wirkung Position, Sperre oder Begrenzung; Haltezeit.
 - **Bedingung:** Sensor, `= ≠ < ≤ > ≥`, Wert; alle (UND) oder eine (ODER).
+
+## Neu in 0.7.0
+- **Zeitsteuerung:** Laufzeit auf/zu, Position geschätzt; über 90 % / unter 10 % ganz mit Zugabe.
+  Unbekannte Position: erst in eine Endlage. Neustart während der Fahrt: Stop, Position unbekannt.
+- **Dachfenster:** Unterkante, Länge entlang der Schräge, Neigung.
+- **Gestaffeltes Öffnen:** ab „Bis“ Zwischenhöhe, nach Minuten oder zur Uhrzeit ganz auf.
+  Handbedienung dazwischen pausiert bis zum nächsten Start.
 
 ## Auflösung
 1. Alle Zuweisungen von Haus, Gruppen und Rollladen sammeln.

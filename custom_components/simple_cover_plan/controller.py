@@ -17,10 +17,10 @@ from .engine import schedule_drives, should_drive
 from .engine.models import DayType, Model, ProtectionPlan, SunPlan
 from .engine.pause import Pause
 from .engine.plans import protection_active, sun_conditions_met
-from .engine.preview import next_window
+from .engine.preview import next_window, plan_window
 from .engine.windows import open_until
 from .engine.inheritance import effective_plans
-from .host import Host
+from .host import CoverInfo, Host
 from .state import ABSENT_STATES, PAUSE_DURATION, PRESENT_STATES, RuntimeState, Settings
 
 _LOGGER = logging.getLogger(__name__)
@@ -33,6 +33,24 @@ CHECK_MAX_WAIT_S = 180
 REPEATED_FAILURES = 3
 HISTORY_SIZE = 10
 DEBUG_LOG_SIZE = 1000
+# Timed covers: above / below these targets drive fully (with a margin), which resets the estimate.
+TIMED_FULL_OPEN = 90
+TIMED_FULL_CLOSE = 10
+TIMED_MARGIN_S = 2.0
+TIMED_LATE_REPORT = timedelta(seconds=3)
+
+
+@dataclass
+class _Motion:
+    direction: int  # +1 opening, -1 closing
+    started: datetime
+    origin: float | None
+    target: int
+    full: bool
+    then: int | None = None  # second leg when the position was unknown
+    seen_moving: bool = False
+    cancel: Callable[[], None] | None = None
+    manual: bool = False
 
 
 @dataclass
@@ -75,6 +93,8 @@ class Controller:
         self._checks: dict[str, Callable[[], None]] = {}
         self._awaiting_check: dict[str, int] = {}
         self._settling: dict[str, tuple[int, datetime]] = {}  # own target just reached, until when
+        self._motion: dict[str, _Motion] = {}  # running timed covers
+        self._ended: dict[str, tuple[int, datetime]] = {}  # direction and time a timed move ended
 
     # ------------------------------------------------------------------ evaluation
 
@@ -251,6 +271,14 @@ class Controller:
             if window is None:
                 continue
             closes = window[1] or open_until(window[0])
+            stage = getattr(effective.plan, "stage", None)
+            if stage is not None:
+                for offset in (-1, 0):
+                    earlier = plan_window(effective.plan, base, base.now.date() + timedelta(days=offset))
+                    if earlier is not None and earlier[1] is not None:
+                        moments.update((earlier[1], stage.until(earlier[1])))
+                if window[1] is not None:
+                    moments.add(stage.until(window[1]))
             moments.update((window[0], closes))
             later = next_window(effective.plan, replace(base, now=closes))
             if later is not None:
@@ -273,6 +301,134 @@ class Controller:
                     "plan_name": decision.plan_name,
                 }
         return None
+
+    # ---------------------------------------------------------------- timed covers
+
+    def cover_info(self, cover_id: str) -> CoverInfo | None:
+        """Position and movement of a cover; for timed covers the position is our estimate."""
+        cover = self.model.covers[cover_id]
+        info = self.host.cover_info(cover.entity)
+        if info is None or cover.drive != "time":
+            return info
+        return CoverInfo(self.state.positions.get(cover_id), cover_id in self._motion)
+
+    def _estimate(self, cover_id: str, motion: _Motion) -> float | None:
+        cover = self.model.covers[cover_id]
+        travel = cover.travel_up_s if motion.direction > 0 else cover.travel_down_s
+        moved = (self.host.now() - motion.started).total_seconds() / travel * 100.0
+        if motion.origin is None:
+            if moved < 100:
+                return None
+            return 100.0 if motion.direction > 0 else 0.0
+        return round(min(100.0, max(0.0, motion.origin + motion.direction * moved)), 1)
+
+    async def _timed_drive(self, cover_id: str, target: int, then: int | None = None) -> None:
+        cover = self.model.covers[cover_id]
+        if cover_id in self._motion:
+            await self.async_stop(cover_id)
+        current = self.state.positions.get(cover_id)
+        full = target > TIMED_FULL_OPEN or target < TIMED_FULL_CLOSE
+        if not full and current is None:
+            # Unknown position: go to the nearer end first, then on to the target.
+            then, target, full = target, 100 if target >= 50 else 0, True
+        if full:
+            direction = 1 if target > 50 else -1
+            travel = cover.travel_up_s if direction > 0 else cover.travel_down_s
+            duration = travel * 1.1 + TIMED_MARGIN_S
+        else:
+            assert current is not None
+            if abs(target - current) < 1:
+                return
+            direction = 1 if target > current else -1
+            travel = cover.travel_up_s if direction > 0 else cover.travel_down_s
+            duration = abs(target - current) / 100.0 * travel
+        motion = _Motion(direction, self.host.now(), current, target, full, then)
+        self._motion[cover_id] = motion
+        self.state.moving.add(cover_id)
+        self.trace("timed_start", cover_id, target=target, origin=current, seconds=round(duration, 1))
+        await self.host.async_command(cover.entity, "open" if direction > 0 else "close")
+
+        async def finish() -> None:
+            if self._motion.get(cover_id) is not motion:
+                return
+            self._end_motion(cover_id, (100.0 if motion.direction > 0 else 0.0) if motion.full else float(motion.target))
+            await self.host.async_command(cover.entity, "stop")
+            if motion.then is not None:
+                await self._timed_drive(cover_id, motion.then)
+            self.save_state()
+            self.request_refresh()
+
+        motion.cancel = self.host.call_later(duration, finish)
+        self.save_state()
+
+    def _end_motion(self, cover_id: str, position: float | None) -> None:
+        motion = self._motion.pop(cover_id, None)
+        if motion is None:
+            return
+        if motion.cancel:
+            motion.cancel()
+        self.state.moving.discard(cover_id)
+        self.state.positions[cover_id] = position
+        self._ended[cover_id] = (motion.direction, self.host.now())
+        self.trace("timed_end", cover_id, position=position)
+
+    async def async_stop(self, cover_id: str) -> None:
+        """Stop a running timed cover and keep the estimate."""
+        motion = self._motion.get(cover_id)
+        cover = self.model.covers.get(cover_id)
+        if motion is None or cover is None:
+            return
+        self._end_motion(cover_id, self._estimate(cover_id, motion))
+        await self.host.async_command(cover.entity, "stop")
+
+    async def async_stop_all(self) -> None:
+        for cover_id in list(self._motion):
+            await self.async_stop(cover_id)
+
+    def on_timed_state(self, cover_id: str, state: str | None) -> None:
+        """State changes of a timed cover: detect operation by hand and track the estimate."""
+        direction = {"opening": 1, "closing": -1}.get(state or "", 0)
+        motion = self._motion.get(cover_id)
+        self.trace("cover_state", cover_id, state=state, running=motion.direction if motion else 0)
+        now = self.host.now()
+        if motion is None:
+            ended = self._ended.get(cover_id)
+            if not direction or (ended and ended[0] == direction and now - ended[1] <= TIMED_LATE_REPORT):
+                return
+            motion = _Motion(direction, now, self.state.positions.get(cover_id), 0, False, seen_moving=True, manual=True)
+            self._motion[cover_id] = motion
+            self.state.moving.add(cover_id)
+            self._start_pause(cover_id)
+            return
+        if direction == motion.direction:
+            motion.seen_moving = True
+        elif direction:
+            # Reversed by hand.
+            position = self._estimate(cover_id, motion)
+            self._end_motion(cover_id, position)
+            self._ended.pop(cover_id, None)
+            self.on_timed_state(cover_id, state)
+        elif motion.seen_moving and state is not None:
+            end = 100.0 if motion.direction > 0 else 0.0
+            travel = self.model.covers[cover_id]
+            seconds = travel.travel_up_s if motion.direction > 0 else travel.travel_down_s
+            done = motion.full and (now - motion.started).total_seconds() >= seconds * 0.9
+            position = end if done else self._estimate(cover_id, motion)
+            manual, then = motion.manual, motion.then
+            self._end_motion(cover_id, position)
+            if not manual and not done:
+                self._start_pause(cover_id)  # stopped by hand
+            elif done and then is not None:
+                self._pending[cover_id] = self.host.call_later(0, self._resume_leg(cover_id, then))
+            self.save_state()
+            self.request_refresh()
+
+    def _resume_leg(self, cover_id: str, target: int):
+        async def run() -> None:
+            self._pending.pop(cover_id, None)
+            await self._timed_drive(cover_id, target)
+
+        return run
 
     # --------------------------------------------------------------------- driving
 
@@ -300,13 +456,15 @@ class Controller:
                 self._log(cover_id, "adopted", plan=plan, position=target)
                 continue
             cover = self.model.covers[cover_id]
-            info = self.host.cover_info(cover.entity)
+            info = self.cover_info(cover_id)
             if info is None:
                 if new:
                     self._log(cover_id, "unavailable", plan=plan, position=target)
                 continue  # cover unavailable: try again on the next evaluation
             last = self.state.last_targets[cover_id]
-            if should_drive(info.position, target, last, cover.min_delta):
+            # Timed covers drive fully to the ends even if the estimate says "already there".
+            reset = cover.drive == "time" and (target > TIMED_FULL_OPEN or target < TIMED_FULL_CLOSE)
+            if (reset and last != target) or should_drive(info.position, target, last, cover.min_delta):
                 to_drive[cover_id] = decision
                 continue
             if last != target:
@@ -346,14 +504,17 @@ class Controller:
         cover = self.model.covers.get(cover_id)
         if cover is None:
             return
-        info = self.host.cover_info(cover.entity)
+        info = self.cover_info(cover_id)
         start = info.position if info else None
-        self._expected[cover_id] = _Expected(position, start, self.host.now())
-        await self.host.async_set_position(cover.entity, position)
+        if cover.drive == "time":
+            await self._timed_drive(cover_id, position)
+        else:
+            self._expected[cover_id] = _Expected(position, start, self.host.now())
+            await self.host.async_set_position(cover.entity, position)
         decision = self.decisions.get(cover_id)
         self._log(cover_id, "moved", plan=decision.plan_name if decision else "", position=position)
         self.host.fire_event("moved", {"cover": cover.entity, "from": start, "to": position, "reason": reason})
-        if self.settings.check_enabled:
+        if self.settings.check_enabled and cover.drive != "time":
             self._schedule_check(cover_id, position, float(self.settings.check_delay_s), 0.0)
 
     def _cancel_pending(self, cover_id: str) -> None:
@@ -404,7 +565,20 @@ class Controller:
         """Record current positions so the first state change is not mistaken for a manual move."""
         for cover in self.model.covers.values():
             info = self.host.cover_info(cover.entity)
+            if cover.drive == "time":
+                if cover.id in self.state.moving and cover.id not in self._motion:
+                    # Restarted during a movement: the stop is missing and the position unknown.
+                    self.state.positions[cover.id] = None
+                    self.state.moving.discard(cover.id)
+                    self._pending[cover.id] = self.host.call_later(0, self._stop_leftover(cover.entity))
+                continue
             self._positions[cover.id] = info.position if info else None
+
+    def _stop_leftover(self, entity: str):
+        async def run() -> None:
+            await self.host.async_command(entity, "stop")
+
+        return run
 
     def on_cover_state(self, cover_id: str, position: float | None, moving: bool) -> None:
         """Called on every state change of a controlled cover."""
@@ -453,11 +627,23 @@ class Controller:
     def _start_pause(self, cover_id: str) -> None:
         now = self.host.now()
         decision = self.decisions.get(cover_id)
+        staged = self._staged_plan(decision)
+        if staged is not None:
+            # By hand during a staged opening: drop the second step until the next window starts.
+            upcoming = next_window(staged, self._preview_context())
+            if upcoming is not None:
+                self._set_pause(cover_id, Pause(started=now, until=upcoming[0]), manual=True)
+                return
         if self.settings.pause_mode == PAUSE_DURATION:
             pause = Pause(started=now, until=now + timedelta(minutes=self.settings.pause_minutes))
         else:
             pause = Pause(started=now, until_plan_change=True, source_plan_id=decision.plan_id if decision else None)
         self._set_pause(cover_id, pause, manual=True)
+
+    def _staged_plan(self, decision: Decision | None):
+        if decision and any(e.detail == "staged" and e.plan_id == decision.plan_id for e in decision.chain):
+            return self.model.plans.get(decision.plan_id)
+        return None
 
     def _set_pause(self, cover_id: str, pause: Pause, manual: bool = False) -> None:
         self._log(cover_id, "manual" if manual else "paused")
@@ -514,7 +700,7 @@ class Controller:
         self.trace("model_saved", covers=len(model.covers), plans=len(model.plans), assignments=len(model.assignments))
         for store in (
             self.state.last_targets, self.state.pauses, self.state.cover_enabled,
-            self.state.history, self.state.signatures,
+            self.state.history, self.state.signatures, self.state.positions,
         ):
             for cover_id in [c for c in store if c not in model.covers]:
                 del store[cover_id]
@@ -593,6 +779,8 @@ class Controller:
                     "reason": decision.reason,
                     "priority": decision.priority,
                     "paused": cover_id in self.state.pauses,
+                    "timed": self.model.covers[cover_id].drive == "time",
+                    "current": self.state.positions.get(cover_id),
                     "next": self.next_change(cover_id) if cover_id in self.model.covers else None,
                     "history": list(reversed(self.state.history.get(cover_id, []))),
                     "pause": pause_info(cover_id),

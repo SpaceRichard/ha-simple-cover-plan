@@ -29,6 +29,10 @@ class Host(Protocol):
 
     async def async_set_position(self, entity_id: str, position: int) -> None: ...
 
+    async def async_command(self, entity_id: str, command: str) -> None:
+        """"open", "close" or "stop" (timed covers)."""
+        ...
+
     def call_later(self, delay_s: float, callback: Callable[[], Awaitable[None]]) -> Callable[[], None]:
         """Schedule an async callback. Returns a function that cancels it."""
         ...

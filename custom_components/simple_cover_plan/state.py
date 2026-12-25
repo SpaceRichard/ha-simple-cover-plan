@@ -54,6 +54,8 @@ class RuntimeState:
     history: dict[str, list[dict]] = field(default_factory=dict)  # per cover, newest last
     signatures: dict[str, str] = field(default_factory=dict)  # last logged decision per cover
     debug_log: list[str] = field(default_factory=list)  # newest last, in the diagnostics download
+    positions: dict[str, float | None] = field(default_factory=dict)  # estimates of timed covers
+    moving: set[str] = field(default_factory=set)  # timed covers that are currently running
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -61,6 +63,8 @@ class RuntimeState:
             "history": self.history,
             "signatures": self.signatures,
             "debug_log": self.debug_log,
+            "positions": self.positions,
+            "moving": sorted(self.moving),
             "cover_enabled": self.cover_enabled,
             "pauses": {key: pause.to_dict() for key, pause in self.pauses.items()},
             "last_targets": self.last_targets,
@@ -79,6 +83,8 @@ class RuntimeState:
             history={key: list(value) for key, value in data.get("history", {}).items()},
             signatures=dict(data.get("signatures", {})),
             debug_log=list(data.get("debug_log", [])),
+            positions=dict(data.get("positions", {})),
+            moving=set(data.get("moving", [])),
             cover_enabled=dict(data.get("cover_enabled", {})),
             pauses={key: Pause.from_dict(value) for key, value in data.get("pauses", {}).items()},
             last_targets={key: (None if value is None else int(value)) for key, value in data.get("last_targets", {}).items()},

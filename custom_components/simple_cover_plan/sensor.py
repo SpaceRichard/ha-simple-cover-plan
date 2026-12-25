@@ -56,7 +56,7 @@ class DecisionSensor(CoverEntity, SensorEntity):
         if self.cover_id in controller.state.pauses or (decision and decision.kind.value == "off"):
             return "mdi:window-shutter-cog"
         cover = controller.model.covers.get(self.cover_id)
-        info = controller.host.cover_info(cover.entity) if cover else None
+        info = controller.cover_info(self.cover_id) if cover else None
         if info is None or info.position is None:
             return "mdi:window-shutter-auto"
         return "mdi:window-shutter-open" if info.position > 0 else "mdi:window-shutter"

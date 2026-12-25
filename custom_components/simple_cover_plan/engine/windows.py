@@ -6,7 +6,7 @@ from collections.abc import Callable, Mapping
 from datetime import date, datetime, time, timedelta
 
 from .context import Context
-from .models import DayType, TimeRow
+from .models import DayType, Stage, TimeRow
 
 
 def row_for(rows: Mapping[DayType, TimeRow], day: date, ctx: Context) -> TimeRow | None:
@@ -59,8 +59,10 @@ def window_state(
     ctx: Context,
     start_filter: Callable[[date], bool] | None = None,
     key: str = "",
+    stage: Stage | None = None,
 ) -> str:
-    """``in`` a window, ``keep`` after a window without an end, or ``out``."""
+    """``in`` a window, ``stage`` (first step of a staged opening), ``keep`` after a window without
+    an end, or ``out``."""
     now = ctx.now
     state = "out"
     for start_date in (now.date() - timedelta(days=1), now.date()):
@@ -72,7 +74,10 @@ def window_state(
         start, end = window
         if now < (end or open_until(start)):
             return "in"
-        state = "keep" if end is None else "out"
+        if end is None:
+            state = "keep"
+        else:
+            state = "stage" if stage is not None and now < stage.until(end) else "out"
     return state
 
 

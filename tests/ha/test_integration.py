@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import async_fire_time_changed
+from pytest_homeassistant_custom_component.common import async_fire_time_changed, async_mock_service
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 from custom_components.simple_cover_plan.const import DOMAIN
@@ -337,3 +337,22 @@ async def test_websocket_settings_drop_removed_keys_and_house_switch(
     assert hass.states.get("switch.simplecoverplan_automation").state == "off"
 
 
+
+
+async def test_timed_cover_uses_open_close_stop(
+    hass: HomeAssistant, mock_entry, stored_model, hass_storage, noon, freezer
+) -> None:
+    for cover in stored_model["covers"]:
+        cover.update(drive="time", travel_up_s=20, travel_down_s=20)
+    closes = async_mock_service(hass, "cover", "close_cover")
+    stops = async_mock_service(hass, "cover", "stop_cover")
+    hass.states.async_set("cover.example_1", "open", {})
+    hass.states.async_set("cover.example_2", "open", {})
+    await _setup(hass, mock_entry)
+    await _tick(hass, freezer, hours=7, minutes=1)
+    await _tick(hass, freezer, seconds=20)  # group gap for the second cover
+    assert [c.data["entity_id"] for c in closes] == ["cover.example_1", "cover.example_2"]
+    await _tick(hass, freezer, seconds=30)
+    await _tick(hass, freezer, seconds=30)
+    assert len(stops) == 2
+    assert mock_entry.runtime_data.controller.state.positions == {"c1": 0.0, "c2": 0.0}
