@@ -130,6 +130,10 @@
     "move_failed": {
       "title": "Cover does not reach its position",
       "description": "{cover} ({entity}) did not reach the target position several times in a row. Check the device."
+    },
+    "sensor_failed": {
+      "title": "Sensor not available",
+      "description": "{entity} has been unavailable for more than 30 minutes. It is used by: {used_by}. Check the device or change the setting in the SimpleCoverPlan panel."
     }
   },
   "services": {

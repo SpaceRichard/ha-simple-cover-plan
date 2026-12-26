@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant_custom_component.common import async_fire_time_changed, async_mock_service
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
@@ -379,3 +380,22 @@ async def test_websocket_manual_drive_and_panel_error(
     await client.send_json({"id": 3, "type": "simple_cover_plan/panel_error", "errors": [error]})
     assert (await client.receive_json())["success"]
     assert "message=boom" in controller.state.debug_log[-1]
+
+
+async def test_websocket_sun_timeline_and_sensor_issue(
+    hass: HomeAssistant, hass_ws_client, mock_entry, stored_model, freezer
+) -> None:
+    client = await hass_ws_client(hass)
+    stored_model["covers"][0]["contact"] = "binary_sensor.door"
+    set_cover(hass, "cover.example_1", 100)
+    set_cover(hass, "cover.example_2", 100)
+    assert await hass.config_entries.async_setup(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    await client.send_json({"id": 1, "type": "simple_cover_plan/sun"})
+    sun = (await client.receive_json())["result"]
+    assert len(sun["path"]) == 145 and set(sun["covers"]) == {"c1", "c2"}
+    await client.send_json({"id": 2, "type": "simple_cover_plan/timeline"})
+    assert (await client.receive_json())["success"]
+    freezer.tick(timedelta(minutes=31))
+    await mock_entry.runtime_data.async_refresh()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "sensor_failed_binary_sensor.door")

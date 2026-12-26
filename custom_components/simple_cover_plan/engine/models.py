@@ -120,10 +120,13 @@ class Cover:
     skylight: bool = False  # roof window: window_bottom is the sill height above the floor
     pitch: float = 45.0  # roof pitch in degrees against the horizontal
     window_length: float = 120.0  # cm along the slope
+    contact: str | None = None  # door or window contact: while open, never below contact_position
+    contact_position: int = 100
 
     def __post_init__(self) -> None:
         _check_pos(self.min_position, "min_position")
         _check_pos(self.min_delta, "min_delta")
+        _check_pos(self.contact_position, "contact_position")
         if self.drive not in ("position", "time"):
             raise ValueError(f"Unknown drive: {self.drive}")
         if self.drive == "time" and (self.travel_up_s <= 0 or self.travel_down_s <= 0):
@@ -197,6 +200,7 @@ class SpecialPlan:
 
 
 OPERATORS = ("=", "!=", "<", "<=", ">", ">=")
+SENSOR_FAILURE_MODES = ("triggered", "ignore", "hold")
 
 
 @dataclass(frozen=True)
@@ -264,8 +268,13 @@ class ProtectionPlan:
     hold_min: int = 0  # the protection ends only after the conditions were gone this long
     breaks_pause: bool = True
     default_priority: int = 90
+    # A sensor that is unavailable for 30 minutes: "triggered" (counts as met), "ignore" (counts as
+    # not met) or "hold" (the cover stays where it is).
+    on_sensor_failure: str = "triggered"
 
     def __post_init__(self) -> None:
+        if self.on_sensor_failure not in SENSOR_FAILURE_MODES:
+            raise ValueError(f"Unknown sensor failure mode: {self.on_sensor_failure}")
         if self.combine not in ("all", "any"):
             raise ValueError("combine must be 'all' or 'any'")
         if not self.conditions:

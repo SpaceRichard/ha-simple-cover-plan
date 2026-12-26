@@ -2,6 +2,13 @@
 
 Package labels are the delivery rounds; the integration version is in `manifest.json`.
 
+## 0.8.0
+- Door/window contact per cover (lockout protection), stronger than every plan.
+- Protection plans: choose what happens when a sensor fails; repair notice for every failed sensor or contact.
+- Status: sun card with selectable groups and covers, preview of today and tomorrow.
+- Manual controls with the usual up, stop and down icons; title “SimpleCoverPlan” as in the logo.
+- Fix: a delayed or running drive is now redirected or cancelled when the target changes back.
+
 ## 0.7.2
 - Drive by hand from the panel: per cover and group in the status, and at the end of the Covers tab; stop
   included. Pauses until the next plan change; locked while a protection plan is active.

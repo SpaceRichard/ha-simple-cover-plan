@@ -1,16 +1,18 @@
 // SimpleCoverPlan configuration panel. One web component, no build step, no dependencies.
-import { STATE_NAMES, directionName, translate } from "./i18n.js?v=0.7.2";
-import * as M from "./model.js?v=0.7.2";
-import { skylightSketch, windowSketch } from "./sketches.js?v=0.7.2";
+import { STATE_NAMES, directionName, translate } from "./i18n.js?v=0.8.0";
+import * as M from "./model.js?v=0.8.0";
+import { skylightSketch, windowSketch } from "./sketches.js?v=0.8.0";
+import { COLORS, compass, dayChart } from "./sun.js?v=0.8.0";
 
 const TABS = ["status", "covers", "groups", "plans", "priorities", "settings", "help"];
 const STATUS_REFRESH_MS = 15000;
 const SAVE_DELAY_MS = 400;
 const LIVE_THROTTLE_MS = 1000;
-const ICON_URL = new URL("./icon.png?v=0.7.2", import.meta.url).href;
+const ICON_URL = new URL("./icon.png?v=0.8.0", import.meta.url).href;
 const SORT_KEY = "simple_cover_plan_cover_sort";
+const SUN_KEY = "simple_cover_plan_sun"; // what the sun card shows
 const ERROR_KEY = "simple_cover_plan_errors"; // errors that could not be sent yet
-const PANEL_VERSION = "0.7.2";
+const PANEL_VERSION = "0.8.0";
 const RETRY_MS = [2000, 5000, 10000, 30000];
 const REPEAT_MS = 60000; // the same error is reported once a minute at most
 const SENSOR_PREFIXES = ["sensor.", "binary_sensor.", "input_boolean.", "input_number.", "input_select.", "weather."];
@@ -19,7 +21,8 @@ const CLASS_ORDER = ["temperature", "illuminance", "wind_speed", "humidity", "pr
 const STYLE = `
 :host { display:block; font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); color: var(--primary-text-color); background: var(--primary-background-color); min-height:100vh; box-sizing:border-box; }
 header { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; padding:12px 16px; background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, #fff); position:sticky; top:0; z-index:2; }
-h1 { font-size:20px; margin:0; font-weight:500; display:flex; align-items:center; gap:8px; }
+h1 b { font-weight:700; }
+h1 { font-size:20px; margin:0; font-weight:300; display:flex; align-items:center; gap:8px; }
 .logo { width:32px; height:32px; }
 .row.top { align-items:flex-start; }
 button.fold { background:none; border:0; color:inherit; font:inherit; font-size:16px; font-weight:500; cursor:pointer; text-align:left; padding:0; }
@@ -82,6 +85,13 @@ ul.chain { margin:6px 0 0; padding-left:18px; font-size:13px; }
 .manual { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:4px 0; }
 button.action:disabled { opacity:.45; cursor:default; }
 [hidden] { display:none !important; }
+button.icon ha-icon { margin:0; }
+button.icon { min-width:40px; }
+.chips { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; }
+button.chip { font:inherit; font-size:13px; border:1px solid var(--divider-color, #bbb); border-radius:14px; padding:2px 10px; background:transparent; color: var(--secondary-text-color); cursor:pointer; }
+button.chip.on { color: var(--primary-text-color); border-width:2px; }
+.compass, .daychart { display:block; width:100%; max-width:380px; margin:0 auto; color: var(--secondary-text-color); }
+summary.title { font-size:16px; }
 `;
 
 export class SimpleCoverPlanPanel extends HTMLElement {
@@ -111,6 +121,10 @@ export class SimpleCoverPlanPanel extends HTMLElement {
     this._reported = new Map();
     this._manualCover = "";
     this._manualPos = {};
+    this._sun = null;
+    this._sunDay = "";
+    this._timeline = null;
+    this._sunPick = this._readSunPick();
     this._sort = this._readSort();
     this.attachShadow({ mode: "open" });
     this.shadowRoot.addEventListener("change", (event) => this._onChange(event));
@@ -328,10 +342,29 @@ export class SimpleCoverPlanPanel extends HTMLElement {
       this._report("status", err); // keep the previous status
     }
     this._statusAt = Date.now();
+    if (this._tab === "status") await this._refreshExtras();
     if (!render) return;
     // Do not re-render under a choice the user is just making.
     if (this._tab === "status" && !this.shadowRoot.activeElement?.dataset?.manual) this._render();
     else this._fillManual();
+  }
+
+  // Sun card and day preview of the status tab.
+  async _refreshExtras() {
+    const today = new Date().toDateString();
+    try {
+      if (!this._sun || this._sunDay !== today) {
+        const sun = await this._hass.callWS({ type: "simple_cover_plan/sun" });
+        this._sun = sun?.path ? sun : null;
+        this._sunDay = today;
+      }
+      if (this._open.has("timeline")) {
+        const items = await this._hass.callWS({ type: "simple_cover_plan/timeline" });
+        this._timeline = Array.isArray(items) ? items : null;
+      }
+    } catch (err) {
+      this._report("sun", err);
+    }
   }
 
   async _refreshPreview(fill = true) {
@@ -377,6 +410,7 @@ export class SimpleCoverPlanPanel extends HTMLElement {
       if (dirty.model) await this._hass.callWS({ type: "simple_cover_plan/model/save", model });
       if (dirty.settings) await this._hass.callWS({ type: "simple_cover_plan/settings/save", options });
       this._banner("ok", this._t("common.saved"));
+      this._sun = null; // orientations may have changed
       setTimeout(() => {
         this._refreshStatus();
         this._refreshPreview();
@@ -396,8 +430,11 @@ export class SimpleCoverPlanPanel extends HTMLElement {
     if (key.startsWith("cg:")) {
       if (event.target.open) this._collapsed.delete(key);
       else this._collapsed.add(key);
-    } else if (event.target.open) this._open.add(key);
-    else this._open.delete(key);
+    } else if (event.target.open) {
+      const fresh = !this._open.has(key);
+      this._open.add(key);
+      if (key === "timeline" && fresh) this._refreshStatus();
+    } else this._open.delete(key);
   }
 
   _onChange(event) {
@@ -583,6 +620,18 @@ export class SimpleCoverPlanPanel extends HTMLElement {
         this._retries = 0;
         this._render();
         return this._load();
+      case "sun-toggle": {
+        const picked = new Set(this._sunSelection());
+        if (picked.has(d.key)) picked.delete(d.key);
+        else picked.add(d.key);
+        this._sunPick = [...picked];
+        try {
+          globalThis.localStorage?.setItem(SUN_KEY, JSON.stringify(this._sunPick));
+        } catch {
+          /* the preference is optional */
+        }
+        return this._render();
+      }
       case "manual-drive":
         return this._manual("drive", d, d.position ?? this._manualPosition(d.key));
       case "manual-stop":
@@ -734,6 +783,8 @@ export class SimpleCoverPlanPanel extends HTMLElement {
       const locked = Object.entries(result?.locked || {}).map(([id, plan]) => `${name(id)} (${plan})`);
       const unavailable = (result?.unavailable || []).map(name);
       const problems = [];
+      const contact = Object.entries(result?.contact || {}).map(([id, min]) => `${name(id)} (${min} %)`);
+      if (contact.length) problems.push(this._t("manual.contact", { covers: contact.join(", ") }));
       if (locked.length) problems.push(this._t("manual.locked", { plan: locked.join(", ") }));
       if (unavailable.length) problems.push(this._t("manual.unavailable", { covers: unavailable.join(", ") }));
       if (problems.length) this._banner("error", problems.join(" "));
@@ -759,11 +810,13 @@ export class SimpleCoverPlanPanel extends HTMLElement {
     }
     const button = (action, label, extra = "", cls = "secondary") =>
       `<button class="action ${cls} small" data-action="${action}" ${target} ${extra}>${M.esc(this._t(label))}</button>`;
+    const icon = (action, label, mdi, extra = "") =>
+      `<button class="action secondary small icon" data-action="${action}" ${target} ${extra} title="${M.esc(this._t(label))}" aria-label="${M.esc(this._t(label))}"><ha-icon icon="mdi:${mdi}"></ha-icon></button>`;
     return `<div data-manual-box="${M.esc(key)}"><div class="manual">
-        ${button("manual-drive", "manual.open", 'data-position="100" data-drive="1"')}
-        ${button("manual-drive", "manual.close", 'data-position="0" data-drive="1"')}
-        ${choice}${button("manual-drive", "manual.drive", 'data-drive="1"', "")}
-        ${button("manual-stop", "manual.stop", "", "danger")}</div>
+        ${icon("manual-drive", "manual.open", "arrow-up", 'data-position="100" data-drive="1"')}
+        ${icon("manual-stop", "manual.stop", "stop")}
+        ${icon("manual-drive", "manual.close", "arrow-down", 'data-position="0" data-drive="1"')}
+        ${choice}${button("manual-drive", "manual.drive", 'data-drive="1"', "")}</div>
       <div class="muted" data-manual-info></div></div>`;
   }
 
@@ -797,6 +850,7 @@ export class SimpleCoverPlanPanel extends HTMLElement {
         if (now !== undefined && now !== null) lines.push(`${this._t("status.now")} ${now} %${cover?.drive === "time" ? ` (${this._t("manual.estimate")})` : ""}`);
         else if (cover?.drive === "time") lines.push(this._t("manual.unknown"));
         if (d?.paused) lines.push(this._t("status.paused"));
+        if (d?.contact_open) lines.push(this._t("manual.contact_open", { position: d.contact_min }));
       }
       box.querySelector("[data-manual-info]").textContent = lines.join(" · ");
     }
@@ -818,7 +872,7 @@ export class SimpleCoverPlanPanel extends HTMLElement {
 
   _renderShell() {
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>
-      <header><h1><img class="logo" alt="" src="${M.esc(ICON_URL)}">${M.esc(this._t("app.title"))}</h1><nav id="nav"></nav></header>
+      <header><h1><img class="logo" alt="" src="${M.esc(ICON_URL)}"><span>Simple<b>CoverPlan</b></span></h1><nav id="nav"></nav></header>
       <div id="banner"></div><main id="main"></main>`;
     this._render();
   }
@@ -1049,6 +1103,7 @@ export class SimpleCoverPlanPanel extends HTMLElement {
       <div class="muted">${M.esc(this._t("status.release_help"))}</div>
       <div class="row"><span class="grow">${M.esc(this._t("house.away"))}</span><span class="badge">${M.esc(this._t(s.absent ? "common.yes" : "common.no"))}</span></div>
       <div style="text-align:right"><button class="action secondary small" data-action="refresh">${M.esc(this._t("common.refresh"))}</button></div></div>`;
+    const left = `${house}${this._sunCard()}${this._timelineCard()}`;
     if (!model.covers.length) return `<div class="cols"><div>${house}</div><p class="muted">${M.esc(this._t("status.no_covers"))}</p></div>`;
     const grouped = new Set(model.groups.flatMap((g) => g.members));
     const sections = model.groups
@@ -1061,7 +1116,98 @@ export class SimpleCoverPlanPanel extends HTMLElement {
     if (loose.length) {
       sections.push(`<div class="card"><h2>${M.esc(this._t("status.other"))}</h2>${loose.map((c) => this._coverRow(c.id)).join("")}</div>`);
     }
-    return `<div class="cols"><div>${house}</div><div>${sections.join("")}</div></div>`;
+    return `<div class="cols"><div>${left}</div><div>${sections.join("")}</div></div>`;
+  }
+
+  // -- sun card and day preview
+
+  _readSunPick() {
+    try {
+      const list = JSON.parse(globalThis.localStorage?.getItem(SUN_KEY));
+      return Array.isArray(list) ? list : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // Groups and covers that can be shown: they need an orientation.
+  _sunItems() {
+    const known = this._sun?.covers || {};
+    const groups = this._model.groups
+      .map((g) => ({ key: `g:${g.id}`, label: g.name || g.id, ids: g.members.filter((id) => known[id]) }))
+      .filter((item) => item.ids.length);
+    const covers = this._model.covers
+      .filter((c) => known[c.id])
+      .map((c) => ({ key: `c:${c.id}`, label: M.coverLabel(c), ids: [c.id] }));
+    return [...groups, ...covers].map((item, i) => ({ ...item, color: COLORS[i % COLORS.length] }));
+  }
+
+  _sunSelection() {
+    if (this._sunPick) return this._sunPick;
+    const items = this._sunItems();
+    const groups = items.filter((i) => i.key.startsWith("g:"));
+    return (groups.length ? groups : items.slice(0, 2)).map((i) => i.key);
+  }
+
+  _sunCard() {
+    if (!this._sun) return "";
+    const covers = this._sun.covers;
+    const items = this._sunItems();
+    const picked = new Set(this._sunSelection());
+    const shown = items.filter((i) => picked.has(i.key));
+    const chips = items
+      .map((i) => `<button class="chip ${picked.has(i.key) ? "on" : ""}" data-action="sun-toggle" data-key="${M.esc(i.key)}" aria-pressed="${picked.has(i.key)}" style="${picked.has(i.key) ? `border-color:${i.color};background:${i.color}33` : ""}">${M.esc(i.label)}</button>`)
+      .join("");
+    const overlays = shown.flatMap((i) => {
+      const unique = new Map(i.ids.map((id) => [`${covers[id].bearing}|${covers[id].range}`, covers[id]]));
+      return [...unique.values()].map((c) => ({ color: i.color, bearing: c.bearing, range: c.range }));
+    });
+    const rows = shown.map((i) => {
+      // For a group: the union of the times of its covers.
+      const sorted = i.ids.flatMap((id) => covers[id].windows).sort((a, b) => a[0] - b[0]);
+      const merged = [];
+      for (const [from, to] of sorted) {
+        const last = merged[merged.length - 1];
+        if (last && from <= last[1] + 10) last[1] = Math.max(last[1], to);
+        else merged.push([from, to]);
+      }
+      return { color: i.color, label: i.label, windows: merged };
+    });
+    const attributes = this._states()["sun.sun"]?.attributes;
+    const now = attributes && attributes.azimuth !== undefined ? { azimuth: Number(attributes.azimuth), elevation: Number(attributes.elevation) } : null;
+    const clock = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+    const times = rows
+      .map((r) => `<div class="muted"><span style="color:${r.color}">●</span> ${M.esc(r.label)}: ${r.windows.length ? r.windows.map(([a, b]) => `${clock(a)}–${clock(b)}`).join(", ") : M.esc(this._t("sun.never"))}</div>`)
+      .join("");
+    const date = new Date();
+    const title = M.esc(this._t("sun.title"));
+    const head = now ? this._t("sun.now", { azimuth: Math.round(now.azimuth), elevation: Math.round(now.elevation) }) : "";
+    const closed = this._collapsed.has("cg:sun");
+    return `<div class="card"><details data-open="cg:sun" ${closed ? "" : "open"}><summary class="title">${title} <span class="muted">${M.esc(head)}</span></summary>
+      ${items.length ? `<div class="chips">${chips}</div>` : `<p class="muted">${M.esc(this._t("sun.no_orientation"))}</p>`}
+      ${compass({ path: this._sun.path, overlays, now, labels: this._t("sun.compass").split(" "), title })}
+      ${dayChart({ path: this._sun.path, rows, minute: date.getHours() * 60 + date.getMinutes(), title })}
+      ${times}${rows.length ? `<div class="muted">${M.esc(this._t("sun.help"))}</div>` : ""}</details></div>`;
+  }
+
+  _timelineCard() {
+    const open = this._open.has("timeline");
+    let body = `<p class="muted">${M.esc(this._t("common.loading"))}</p>`;
+    if (open && this._timeline) {
+      // Covers that do the same at the same time share one line.
+      const lines = new Map();
+      for (const item of this._timeline) {
+        const key = `${item.at}|${item.position}|${item.plan_name}`;
+        if (!lines.has(key)) lines.set(key, { ...item, covers: [] });
+        const cover = this._model.covers.find((c) => c.id === item.cover_id);
+        if (cover) lines.get(key).covers.push(M.coverLabel(cover));
+      }
+      body = lines.size
+        ? [...lines.values()].map((l) => `<div class="entry"><strong>${M.esc(this._fmtDateTime(l.at))}</strong> · ${l.position} % <span class="muted">${M.esc(l.plan_name || this._t("reason.default"))}</span><div class="muted">${M.esc(l.covers.join(", "))}</div></div>`).join("")
+        : `<p class="muted">${M.esc(this._t("timeline.empty"))}</p>`;
+    }
+    return `<div class="card"><details data-open="timeline" ${open ? "open" : ""}><summary class="title">${M.esc(this._t("timeline.title"))}</summary>
+      ${body}<div class="muted">${M.esc(this._t("timeline.note"))}</div></details></div>`;
   }
 
   _groupControls(group) {
@@ -1083,6 +1229,7 @@ export class SimpleCoverPlanPanel extends HTMLElement {
     const now = d?.timed ? (d.current ?? undefined) : state?.attributes?.current_position;
     const badges = [];
     if (d?.paused) badges.push(`<span class="badge warn">${M.esc(this._t("status.paused"))}</span>`);
+    if (d?.contact_open) badges.push(`<span class="badge warn">${M.esc(this._t("status.contact"))}</span>`);
     if (d?.kind === "hold") badges.push(`<span class="badge warn">${M.esc(this._t("status.hold"))}</span>`);
     if (d?.kind === "off") badges.push(`<span class="badge">${M.esc(this._t("status.off"))}</span>`);
     if (d?.last_move === "failed") badges.push(`<span class="badge err">${M.esc(this._t("status.failed"))}</span>`);
@@ -1144,7 +1291,8 @@ export class SimpleCoverPlanPanel extends HTMLElement {
         <summary>${M.esc(title)} <span class="badge">${covers.length}</span></summary>
         <div class="max3">${sorted.map((c) => this._coverCard(c, model.covers.indexOf(c), group)).join("")}</div></details>`;
     });
-    return add + sections.join("") + this._manualCard();
+    const contacts = this._datalist("contacts", ["binary_sensor.", "input_boolean.", "sensor."], true);
+    return contacts + add + sections.join("") + this._manualCard();
   }
 
   _coverCard(cover, i, shownIn) {
@@ -1179,6 +1327,11 @@ export class SimpleCoverPlanPanel extends HTMLElement {
           : ""}
       </div>
       ${cover.drive === "time" ? `<p class="muted">${M.esc(this._t("covers.time_help"))}</p>` : ""}
+      <div class="fields2">
+        ${this._field(this._t("covers.contact"), this._input(`${p}.contact`, cover.contact || "", "optstr", { attrs: 'list="contacts"', rerender: true }))}
+        ${cover.contact ? this._field(this._t("covers.contact_position"), this._position(`${p}.contact_position`, cover.contact_position ?? 100)) : ""}
+      </div>
+      <p class="muted">${M.esc(this._t("covers.contact_help"))}</p>
       <details><summary>${M.esc(this._t("common.advanced"))}</summary><div class="fields2">
         ${this._field(this._t("covers.view_range"), this._input(`${p}.view_range`, cover.view_range, "float", { type: "number" }))}
         ${this._field(this._t("covers.min_position"), this._position(`${p}.min_position`, cover.min_position))}
@@ -1423,6 +1576,8 @@ export class SimpleCoverPlanPanel extends HTMLElement {
     const then = `<div class="fields">${this._field(this._t("plans.effect"), this._select(`${p}.effect`, effect.kind, kinds, "effect-kind"))}${values}</div>
       ${this._field(this._t("plans.hold_label"), this._input(`${p}.hold_min`, plan.hold_min, "int", { type: "number", attrs: 'min="0"' }))}
       <div class="muted">${M.esc(this._t("plans.hold_help"))}</div>
+      ${this._field(this._t("plans.sensor_failure"), this._select(`${p}.on_sensor_failure`, plan.on_sensor_failure || "triggered", ["triggered", "ignore", "hold"].map((v) => [v, this._t(`plans.sensor_failure.${v}`)])))}
+      <div class="muted">${M.esc(this._t("plans.sensor_failure_help"))}</div>
       <details><summary>${M.esc(this._t("common.advanced"))}</summary><div class="fields">
         <label><input type="checkbox" data-path="${p}.breaks_pause" data-kind="bool" ${plan.breaks_pause ? "checked" : ""}> ${M.esc(this._t("plans.breaks_pause"))}</label></div></details>`;
     return this._ifThen(when, then);
@@ -1584,8 +1739,8 @@ export class SimpleCoverPlanPanel extends HTMLElement {
   _view_help() {
     const groups = [
       ["help.group.intro", ["what"]],
-      ["help.group.setup", ["steps", "control", "window", "skylight", "types", "conditions", "times"]],
-      ["help.group.tips", ["priorities", "manual", "tips"]],
+      ["help.group.setup", ["steps", "control", "window", "skylight", "types", "conditions", "times", "safety"]],
+      ["help.group.tips", ["priorities", "manual", "overview", "tips"]],
     ];
     return groups
       .map(([title, items]) => `<h2 class="group">${M.esc(this._t(title))}</h2><div class="max2">${items

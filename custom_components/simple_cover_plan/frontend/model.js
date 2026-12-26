@@ -70,7 +70,7 @@ export function newPlan(type, name) {
     case "sun":
       return { ...base, season: null, conditions: [], combine: "all", mode: "computed", fixed_position: 50, min_position: 0, on_delay_min: 5, hold_min: 10, min_elevation: 3 };
     case "protection":
-      return { ...base, conditions: [newCondition()], combine: "all", effect: { kind: "position", position: 0 }, hold_min: 0, breaks_pause: true };
+      return { ...base, conditions: [newCondition()], combine: "all", effect: { kind: "position", position: 0 }, hold_min: 0, breaks_pause: true, on_sensor_failure: "triggered" };
     default:
       throw new Error(`Unknown plan type: ${type}`);
   }

@@ -66,6 +66,13 @@ def condition_met(condition: Condition, ctx: Context, fail_safe: bool) -> bool:
     return compare(value, condition.op, condition.value)
 
 
+def sensor_failed(entity_id: str, ctx: Context) -> bool:
+    """Unavailable for longer than the grace period."""
+    value = ctx.sensors.get(entity_id)
+    since = ctx.unavailable_since.get(entity_id)
+    return (value is None or str(value) in UNAVAILABLE) and since is not None and ctx.now - since >= SENSOR_FAILURE_GRACE
+
+
 def conditions_met(conditions: tuple[Condition, ...], combine: str, ctx: Context, fail_safe: bool) -> bool:
     results = [condition_met(c, ctx, fail_safe) for c in conditions]
     if not results:
@@ -75,7 +82,7 @@ def conditions_met(conditions: tuple[Condition, ...], combine: str, ctx: Context
 
 def protection_active(plan: ProtectionPlan, ctx: Context) -> bool:
     """Raw trigger of a protection plan (before the hold time)."""
-    return conditions_met(plan.conditions, plan.combine, ctx, fail_safe=True)
+    return conditions_met(plan.conditions, plan.combine, ctx, fail_safe=plan.on_sensor_failure == "triggered")
 
 
 def sun_conditions_met(plan: SunPlan, ctx: Context) -> bool:
@@ -131,6 +138,8 @@ def evaluate_plan(plan: AnyPlan, cover: Cover, ctx: Context) -> Outcome:
             if active is None:
                 active = protection_active(plan, ctx)
             if not active:
+                if plan.on_sensor_failure == "hold" and any(sensor_failed(c.sensor, ctx) for c in plan.conditions):
+                    return Outcome("hold", detail="sensor_failed")
                 return Outcome("nothing", detail="not_triggered")
             effect = plan.effect
             if effect.kind == "position":

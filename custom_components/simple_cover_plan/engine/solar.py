@@ -62,3 +62,21 @@ def _skylight_position(cover: Cover, azimuth: float, elevation: float, min_posit
     if percent >= 100:
         return None
     return int(max(percent, cover.min_position, min_position, 0))
+
+
+def view_windows(cover: Cover, samples: list[tuple[int, float, float]]) -> list[tuple[int, int]]:
+    """Times of a day (minute of day) in which the sun shines onto the window. ``samples`` are
+    (minute, azimuth, elevation), in order."""
+    windows: list[tuple[int, int]] = []
+    start: int | None = None
+    last = 0
+    for minute, azimuth, elevation in samples:
+        if sun_in_view(cover, azimuth, elevation):
+            start = minute if start is None else start
+            last = minute
+        elif start is not None:
+            windows.append((start, last))
+            start = None
+    if start is not None:
+        windows.append((start, last))
+    return windows

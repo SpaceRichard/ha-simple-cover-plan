@@ -34,7 +34,7 @@ custom_components/simple_cover_plan/
   host_ha.py       HA implementation of Host
   coordinator.py   loop, listeners, storage, holidays, repair issues
   ws_api.py        WebSocket API (admin only): model get/save, settings get/save, status, effective,
-                   preview, house/set, manual (drive/stop), panel_error
+                   preview, house/set, manual (drive/stop), panel_error, timeline, sun
   state.py         Settings (config entry options) and RuntimeState (persisted)
   settings_schema.py  validation of options
   frontend/        panel.js (one web component, no build step), model.js (pure helpers), i18n.js
@@ -74,6 +74,8 @@ elsewhere and run both test suites on that copy.
 - Driving from the panel always pauses until plan change (never replaces "Off"), sets
   `last_targets` to None and is locked while a protection plan yields any outcome (limits too). Stop is
   never locked. `resume` sets `last_targets` to None, so it returns to the plan position at once.
+- Door/window contact (`Controller._apply_contact`) is applied after `resolve` and beats every plan, also
+  protection. A running or delayed drive to an old target must be redirected or cancelled in `_drive`.
 - Group "Off" = pause without end. Protection plans with `breaks_pause` (default) still apply.
 - Manual moves are detected by the expected target, not by the HA context. Real covers overshoot and settle
   back (tests/controller/test_overshoot.py): a reversal within the tolerance of the target is not manual.

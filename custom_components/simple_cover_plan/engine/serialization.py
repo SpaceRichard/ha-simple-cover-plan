@@ -183,6 +183,7 @@ def plan_to_dict(plan: Any) -> dict[str, Any]:
             },
             "hold_min": plan.hold_min,
             "breaks_pause": plan.breaks_pause,
+            "on_sensor_failure": plan.on_sensor_failure,
         }
     raise TypeError(f"Unknown plan type: {type(plan)!r}")
 
@@ -235,6 +236,7 @@ def plan_from_dict(data: dict[str, Any]):
             ),
             hold_min=int(data.get("hold_min", 0)),
             breaks_pause=bool(data.get("breaks_pause", True)),
+            on_sensor_failure=data.get("on_sensor_failure", "triggered"),
             **common,
         )
     raise ValueError(f"Unknown plan type: {kind!r}")
@@ -251,6 +253,7 @@ def model_to_dict(model: Model) -> dict[str, Any]:
                 "depth": c.depth, "min_position": c.min_position, "min_delta": c.min_delta,
                 "drive": c.drive, "enabled": c.enabled, "travel_up_s": c.travel_up_s, "travel_down_s": c.travel_down_s,
                 "skylight": c.skylight, "pitch": c.pitch, "window_length": c.window_length,
+                "contact": c.contact, "contact_position": c.contact_position,
             }
             for c in model.covers.values()
         ],  # fmt: skip
@@ -292,6 +295,7 @@ def model_from_dict(data: dict[str, Any]) -> Model:
                 travel_up_s=float(item.get("travel_up_s", 30)), travel_down_s=float(item.get("travel_down_s", 30)),
                 skylight=bool(item.get("skylight", False)), pitch=float(item.get("pitch", 45)),
                 window_length=float(item.get("window_length", 120)),
+                contact=item.get("contact") or None, contact_position=int(item.get("contact_position", 100)),
             )  # fmt: skip
             if cover.id in model.covers:
                 raise ValueError(f"Duplicate cover id: {cover.id}")

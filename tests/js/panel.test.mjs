@@ -634,7 +634,7 @@ test("help tab is grouped into introduction, setup and tips", async () => {
   await tick(10);
   tab(panel, "help");
   assert.deepEqual($$(panel, "h2.group").map((h) => h.textContent), ["Einleitung", "Einrichtung", "Hinweise und Tipps"]);
-  assert.equal($$(panel, ".help").length, 11);
+  assert.equal($$(panel, ".help").length, 13);
   assert.match($(panel, "main").textContent, /Einrichten in fünf Schritten/);
 });
 
@@ -1003,7 +1003,31 @@ test("load errors are retried by button and reported to the debug log", async ()
   assert.match($(panel, "main").textContent, /Upper floor/);
   const report = env.calls.ws.find((m) => m.type.endsWith("/panel_error"));
   assert.equal(report.errors[0].where, "load");
-  assert.equal(report.errors[0].version, "0.7.2");
+  assert.equal(report.errors[0].version, "0.8.0");
   assert.equal(localStorage.getItem("simple_cover_plan_errors"), "[]");
   panel.remove();
+});
+
+test("status shows the sun card with selectable windows and the day preview", async () => {
+  localStorage.clear();
+  const env = setup({ states: { "sun.sun": { state: "above_horizon", attributes: { azimuth: 145, elevation: 9 } } } });
+  const original = env.hass.callWS;
+  env.hass.callWS = async (msg) => {
+    if (msg.type.endsWith("/sun")) return { path: [[0, 0, -40], [480, 128, 0], [720, 180, 16], [960, 232, 0]], covers: { c1: { bearing: 180, range: 75, windows: [[500, 900]] } } };
+    if (msg.type.endsWith("/timeline")) return [{ at: "2026-03-11T19:00:00+01:00", cover_id: "c1", position: 0, plan_name: "Night" }];
+    return original(msg);
+  };
+  await tick(20);
+  const { panel } = env;
+  assert.ok($(panel, "svg.compass .sun-now"));
+  assert.match($(panel, "main").textContent, /Upper floor: 08:20–15:00/);
+  click(panel, "sun-toggle", { key: "g:g1" });
+  assert.doesNotMatch($(panel, "main").textContent, /08:20–15:00/);
+  const details = $(panel, 'details[data-open="timeline"]');
+  details.open = true;
+  details.dispatchEvent(new dom.window.Event("toggle"));
+  await tick(20);
+  assert.match($(panel, 'details[data-open="timeline"]').textContent, /19:00 · 0 % Night.*Example 1/s);
+  assert.equal($(panel, "h1").textContent.trim(), "SimpleCoverPlan");
+  assert.equal($(panel, "h1 b").textContent, "CoverPlan");
 });

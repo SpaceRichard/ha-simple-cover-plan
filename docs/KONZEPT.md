@@ -1,4 +1,4 @@
-# SimpleCoverPlan – Konzept (kompakt, Stand 0.7.2)
+# SimpleCoverPlan – Konzept (kompakt, Stand 0.8.0)
 
 Kompakte Fassung des Konzeptdokuments, passend zum Code 0.7.0.
 
@@ -57,6 +57,15 @@ Fehlt einem Plan die Zeile, gilt die nächste zutreffende. Ein Feiertag zählt a
 - Panel-Fehler landen im Debug-Protokoll (`panel_error`), Laden wird automatisch wiederholt.
 - Gruppe „Aus“: Pause bis Widerruf. Schutzpläne mit „durchbricht die Pause“ greifen trotzdem.
 - Eine Minute nach der Fahrt wird die Position geprüft; kein automatischer Wiederholversuch.
+
+## Aussperrschutz, Sensorausfall, Übersicht (0.8.0)
+- Kontakt je Rollladen mit Mindestposition (Standard 100 %). Offen: nie tiefer, auch nicht durch Schutzpläne;
+  ein tieferer Rollladen fährt hoch, laufende und geplante Zu-Fahrten werden abgebrochen. Nachholen nach dem
+  Schließen. Nicht verfügbar: letzter bekannter Zustand. Aus/Pause/Stehenlassen bleiben unberührt, ebenso
+  Wandtaster. Manuell aus dem Panel nicht unter die Mindestposition.
+- Sensorausfall (30 Min) je Schutzplan: wie ausgelöst (Standard), ignorieren, stehen lassen (sperrt das
+  manuelle Fahren nicht). Reparatureintrag für jeden ausgefallenen Sensor oder Kontakt.
+- Status: Sonnenkarte (einmal, Auswahl wird im Browser gemerkt) und Vorschau heute/morgen aus den Zeitfenstern.
 
 ## Schulferien (optional)
 `https://schulferien-api.de/api/v2/{Jahr}?states={Land}`, wöchentlich oder manuell. Nur der Datumsteil zählt.

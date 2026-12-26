@@ -9,14 +9,14 @@ import logging
 import random
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from .engine import Context, DateRule, DayTypeResolver, Debouncer, Decision, DecisionKind, check_position, resolve
 from .engine import schedule_drives, should_drive
 from .engine.models import TARGET_COVER, TARGET_GROUP, DayType, Model, ProtectionPlan, SunPlan, Target
 from .engine.pause import Pause
-from .engine.plans import evaluate_plan, protection_active, sun_conditions_met
+from .engine.plans import SENSOR_FAILURE_GRACE, evaluate_plan, protection_active, sun_conditions_met
 from .engine.preview import next_window, plan_window
 from .engine.windows import open_until
 from .engine.inheritance import effective_plans
@@ -34,6 +34,7 @@ REPEATED_FAILURES = 3
 HISTORY_SIZE = 10
 DEBUG_LOG_SIZE = 1000
 # Timed covers: above / below these targets drive fully (with a margin), which resets the estimate.
+CONTACT_OPEN_STATES = frozenset({"on", "open", "tilted"})
 TIMED_FULL_OPEN = 90
 TIMED_FULL_CLOSE = 10
 TIMED_MARGIN_S = 2.0
@@ -106,16 +107,59 @@ class Controller:
                 ids.update(condition.sensor for condition in plan.conditions)
         return ids
 
+    def _contact_ids(self) -> set[str]:
+        return {cover.contact for cover in self.model.covers.values() if cover.contact}
+
+    def failed_sensors(self) -> dict[str, list[str]]:
+        """Sensors and contacts that have been unavailable for too long, with where they are used."""
+        now = self.host.now()
+        used: dict[str, list[str]] = {}
+        for plan in self.model.plans.values():
+            if isinstance(plan, (ProtectionPlan, SunPlan)):
+                for condition in plan.conditions:
+                    used.setdefault(condition.sensor, []).append(plan.name)
+        for cover in self.model.covers.values():
+            if cover.contact:
+                used.setdefault(cover.contact, []).append(cover.name or cover.entity)
+        return {
+            entity_id: list(dict.fromkeys(names))
+            for entity_id, names in used.items()
+            if entity_id in self._unavailable_since and now - self._unavailable_since[entity_id] >= SENSOR_FAILURE_GRACE
+        }
+
+    def contact_open(self, cover_id: str) -> bool:
+        """Is the door or window open? An unavailable contact keeps its last known state."""
+        cover = self.model.covers.get(cover_id)
+        if cover is None or not cover.contact:
+            return False
+        value = self.host.sensor_state(cover.contact)
+        if value is not None:
+            self.state.contacts[cover_id] = value in CONTACT_OPEN_STATES
+        return self.state.contacts.get(cover_id, False)
+
+    def _apply_contact(self, cover_id: str, decision: Decision) -> Decision:
+        """Lockout protection: stronger than every plan."""
+        if not self.contact_open(cover_id):
+            return decision
+        lowest = self.model.covers[cover_id].contact_position
+        if decision.kind is DecisionKind.POSITION and decision.position is not None and decision.position < lowest:
+            return replace(decision, position=lowest, immediate=True)
+        if decision.kind is DecisionKind.KEEP:
+            info = self.cover_info(cover_id)
+            if info is not None and info.position is not None and info.position < lowest:
+                return replace(decision, kind=DecisionKind.POSITION, position=lowest, immediate=True)
+        return decision
+
     def watched_entities(self) -> set[str]:
         """Entities whose changes should trigger a new evaluation."""
-        ids = self._sensor_ids()
+        ids = self._sensor_ids() | self._contact_ids()
         if self.settings.presence_entity:
             ids.add(self.settings.presence_entity)
         return ids
 
     def _read_sensors(self, now: datetime) -> dict[str, str | None]:
         values: dict[str, str | None] = {}
-        for entity_id in self._sensor_ids():
+        for entity_id in self._sensor_ids() | self._contact_ids():
             value = self.host.sensor_state(entity_id)
             values[entity_id] = value
             if value is None:
@@ -208,7 +252,7 @@ class Controller:
             if decision.pause_expired:
                 self.state.pauses.pop(cover.id, None)
                 changed = True
-            decisions[cover.id] = decision
+            decisions[cover.id] = self._apply_contact(cover.id, decision)
         self.decisions = decisions
         await self._drive(decisions)
         if changed:
@@ -303,6 +347,49 @@ class Controller:
                     "plan_name": decision.plan_name,
                 }
         return None
+
+    def timeline(self) -> list[dict[str, Any]]:
+        """All changes that follow from the time windows, from now until the end of tomorrow."""
+        result: list[dict[str, Any]] = []
+        if not self.state.house_enabled:
+            return result
+        base = self._preview_context()
+        unpredictable = {p.id: False for p in self.model.plans.values() if isinstance(p, (SunPlan, ProtectionPlan))}
+        base = replace(base, triggered=unpredictable)
+        today = base.now.date()
+        limit = datetime.combine(today + timedelta(days=2), time(0), tzinfo=base.now.tzinfo)
+
+        def key(decision: Decision) -> tuple:
+            return (decision.kind, decision.position, decision.plan_id)
+
+        for cover in self.model.covers.values():
+            if not cover.enabled or not self.state.cover_enabled.get(cover.id, True):
+                continue
+            plans, _ = effective_plans(cover, self.model)
+            moments: set[datetime] = set()
+            for effective in plans:
+                stage = getattr(effective.plan, "stage", None)
+                for offset in (-1, 0, 1):
+                    window = plan_window(effective.plan, base, today + timedelta(days=offset))
+                    if window is None:
+                        continue
+                    moments.update((window[0], window[1] or open_until(window[0])))
+                    if stage is not None and window[1] is not None:
+                        moments.add(stage.until(window[1]))
+            current = key(resolve(cover, self.model, base))
+            for moment in sorted(m for m in moments if base.now < m < limit):
+                decision = resolve(cover, self.model, replace(base, now=moment))
+                if decision.kind is not DecisionKind.KEEP and key(decision) != current:
+                    result.append(
+                        {
+                            "at": moment.isoformat(),
+                            "cover_id": cover.id,
+                            "position": decision.position,
+                            "plan_name": decision.plan_name,
+                        }
+                    )
+                current = key(decision)
+        return sorted(result, key=lambda item: item["at"])
 
     # ---------------------------------------------------------------- timed covers
 
@@ -442,6 +529,8 @@ class Controller:
             logged = logged or new
             plan = decision.plan_name
             if decision.kind is not DecisionKind.POSITION or decision.position is None:
+                if decision.kind is DecisionKind.HOLD:
+                    self._cancel_pending(cover_id)
                 if decision.kind is DecisionKind.KEEP:
                     # No known target: the next plan drives again, even to the same position. Marking
                     # the cover as seen also keeps the first real decision from being silently adopted.
@@ -466,11 +555,14 @@ class Controller:
             last = self.state.last_targets[cover_id]
             # Timed covers drive fully to the ends even if the estimate says "already there".
             reset = cover.drive == "time" and (target > TIMED_FULL_OPEN or target < TIMED_FULL_CLOSE)
-            if (reset and last != target) or should_drive(info.position, target, last, cover.min_delta):
+            # A running drive of our own towards another target has to be redirected.
+            running = cover_id in self._motion or (info.moving and cover_id in self._expected)
+            if ((reset or running) and last != target) or should_drive(info.position, target, last, cover.min_delta):
                 to_drive[cover_id] = decision
                 continue
             if last != target:
                 # Remember the target even without a movement, otherwise the way back is ignored.
+                self._cancel_pending(cover_id)  # a delayed drive to the old target is obsolete
                 self.state.last_targets[cover_id] = target
                 logged = True
                 there = info.position is not None and abs(info.position - target) < 1
@@ -697,8 +789,11 @@ class Controller:
         plans, _ = effective_plans(cover, self.model)
         for effective in plans:
             plan = effective.plan
-            if isinstance(plan, ProtectionPlan) and evaluate_plan(plan, cover, ctx).kind != "nothing":
-                return plan.name
+            if isinstance(plan, ProtectionPlan):
+                outcome = evaluate_plan(plan, cover, ctx)
+                # A failed sensor that only holds the automation does not lock the panel.
+                if outcome.kind != "nothing" and outcome.detail != "sensor_failed":
+                    return plan.name
         return None
 
     async def async_manual_drive(self, cover_ids: list[str], position: int, group_id: str | None = None) -> dict:
@@ -706,6 +801,7 @@ class Controller:
         ctx = self._build_context(self.host.now())
         locked: dict[str, str] = {}
         unavailable: list[str] = []
+        contact: dict[str, int] = {}
         commands: dict[str, Decision] = {}
         source = Target(TARGET_GROUP, group_id) if group_id else None
         for cover_id in cover_ids:
@@ -716,6 +812,10 @@ class Controller:
             if plan_name is not None:
                 locked[cover_id] = plan_name
                 self.trace("manual_locked", cover_id, plan=plan_name)
+                continue
+            if self.contact_open(cover_id) and position < cover.contact_position:
+                contact[cover_id] = cover.contact_position
+                self.trace("manual_contact_open", cover_id, target=position)
                 continue
             if self.cover_info(cover_id) is None:
                 unavailable.append(cover_id)
@@ -734,7 +834,7 @@ class Controller:
                     command.delay_s, self._delayed_manual(command.cover_id, position)
                 )
         self.save_state()
-        return {"driven": list(commands), "locked": locked, "unavailable": unavailable}
+        return {"driven": list(commands), "locked": locked, "unavailable": unavailable, "contact": contact}
 
     async def async_manual_stop(self, cover_ids: list[str]) -> None:
         """Stop covers. Always possible, also while a protection plan is active."""
@@ -801,7 +901,9 @@ class Controller:
         async def run() -> None:
             self._pending.pop(cover_id, None)
             # A protection plan may have become active while waiting for the drive gap.
-            if self.locking_plan(cover_id, self._build_context(self.host.now())) is None:
+            cover = self.model.covers.get(cover_id)
+            blocked = cover is not None and self.contact_open(cover_id) and position < cover.contact_position
+            if not blocked and self.locking_plan(cover_id, self._build_context(self.host.now())) is None:
                 await self._issue_manual(cover_id, position)
 
         return run
@@ -831,7 +933,7 @@ class Controller:
         self.trace("model_saved", covers=len(model.covers), plans=len(model.plans), assignments=len(model.assignments))
         for store in (
             self.state.last_targets, self.state.pauses, self.state.cover_enabled,
-            self.state.history, self.state.signatures, self.state.positions,
+            self.state.history, self.state.signatures, self.state.positions, self.state.contacts,
         ):
             for cover_id in [c for c in store if c not in model.covers]:
                 del store[cover_id]
@@ -916,6 +1018,8 @@ class Controller:
                     "history": list(reversed(self.state.history.get(cover_id, []))),
                     "pause": pause_info(cover_id),
                     "locked": self.locking_plan(cover_id),
+                    "contact_open": self.contact_open(cover_id),
+                    "contact_min": self.model.covers[cover_id].contact_position,
                     "last_move": self.last_move.get(cover_id),
                     "chain": [chain_entry(entry) for entry in decision.chain],
                 }

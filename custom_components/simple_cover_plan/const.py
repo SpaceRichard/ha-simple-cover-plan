@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "simple_cover_plan"
 NAME = "SimpleCoverPlan"
-VERSION = "0.7.2"
+VERSION = "0.8.0"
 
 PANEL_URL_PATH = "simple-cover-plan"
 PANEL_STATIC_URL = "/simple_cover_plan_static"
@@ -33,3 +33,4 @@ SERVICE_SET_SPECIAL_DAY = "set_special_day"
 ISSUE_HOLIDAYS_UNAVAILABLE = "holidays_unavailable"
 ISSUE_MISSING_COVER = "missing_cover"
 ISSUE_MOVE_FAILED = "move_failed"
+ISSUE_SENSOR_FAILED = "sensor_failed"

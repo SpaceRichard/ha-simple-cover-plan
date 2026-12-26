@@ -4,13 +4,17 @@ from __future__ import annotations
 
 from typing import Any
 
-from datetime import date
+from datetime import date, timedelta
 
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.sun import get_astral_location
+from homeassistant.util import dt as dt_util
 
 from .engine import effective_plans, model_from_dict, model_to_dict
+from .engine.compass import bearing
+from .engine.solar import view_windows
 from .engine.serialization import plan_to_dict
 from .const import STATE_CODES
 from .services import get_coordinator
@@ -33,6 +37,8 @@ def async_setup_ws_api(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_set_house)
     websocket_api.async_register_command(hass, ws_manual)
     websocket_api.async_register_command(hass, ws_panel_error)
+    websocket_api.async_register_command(hass, ws_timeline)
+    websocket_api.async_register_command(hass, ws_sun)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "simple_cover_plan/model/get"})
@@ -258,3 +264,45 @@ def ws_panel_error(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     for error in msg["errors"]:
         coordinator.controller.panel_error(**error)
     connection.send_result(msg["id"], None)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "simple_cover_plan/timeline"})
+@websocket_api.require_admin
+@callback
+def ws_timeline(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Planned drives of today and tomorrow."""
+    coordinator = get_coordinator(hass)
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_loaded", "SimpleCoverPlan is not loaded")
+        return
+    connection.send_result(msg["id"], coordinator.controller.timeline())
+
+
+@websocket_api.websocket_command({vol.Required("type"): "simple_cover_plan/sun"})
+@websocket_api.require_admin
+@callback
+def ws_sun(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Sun path of today and, per cover, when the sun shines onto its window."""
+    coordinator = get_coordinator(hass)
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_loaded", "SimpleCoverPlan is not loaded")
+        return
+    location, height = get_astral_location(hass)
+    start = dt_util.start_of_local_day()
+    samples = []
+    for minute in range(0, 24 * 60 + 1, 10):
+        moment = start + timedelta(minutes=minute)
+        samples.append(
+            (minute, location.solar_azimuth(moment, height), location.solar_elevation(moment, height))
+        )
+    covers = {
+        cover.id: {
+            "bearing": bearing(cover.orientation),
+            "range": 89 if cover.skylight else min(cover.view_range, 89),
+            "windows": view_windows(cover, samples),
+        }
+        for cover in coordinator.controller.model.covers.values()
+        if cover.orientation
+    }
+    path = [[minute, round(azimuth, 1), round(elevation, 1)] for minute, azimuth, elevation in samples]
+    connection.send_result(msg["id"], {"path": path, "covers": covers})

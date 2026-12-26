@@ -41,3 +41,4 @@ def test_panel_module_imports_carry_the_current_version() -> None:
     manifest = json.loads((ROOT / "custom_components/simple_cover_plan/manifest.json").read_text())
     assert manifest["version"] == VERSION
     assert f'"./i18n.js?v={VERSION}"' in source and f'"./model.js?v={VERSION}"' in source
+    assert f'"./sun.js?v={VERSION}"' in source and f'"./sketches.js?v={VERSION}"' in source

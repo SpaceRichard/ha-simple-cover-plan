@@ -56,6 +56,7 @@ class RuntimeState:
     debug_log: list[str] = field(default_factory=list)  # newest last, in the diagnostics download
     positions: dict[str, float | None] = field(default_factory=dict)  # estimates of timed covers
     moving: set[str] = field(default_factory=set)  # timed covers that are currently running
+    contacts: dict[str, bool] = field(default_factory=dict)  # last known state of door/window contacts
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -65,6 +66,7 @@ class RuntimeState:
             "debug_log": self.debug_log,
             "positions": self.positions,
             "moving": sorted(self.moving),
+            "contacts": self.contacts,
             "cover_enabled": self.cover_enabled,
             "pauses": {key: pause.to_dict() for key, pause in self.pauses.items()},
             "last_targets": self.last_targets,
@@ -85,6 +87,7 @@ class RuntimeState:
             debug_log=list(data.get("debug_log", [])),
             positions=dict(data.get("positions", {})),
             moving=set(data.get("moving", [])),
+            contacts=dict(data.get("contacts", {})),
             cover_enabled=dict(data.get("cover_enabled", {})),
             pauses={key: Pause.from_dict(value) for key, value in data.get("pauses", {}).items()},
             last_targets={key: (None if value is None else int(value)) for key, value in data.get("last_targets", {}).items()},

@@ -12,6 +12,9 @@ Zum Start zwei bis drei Rollläden und ein Zeitplan am Haus.
 - [ ] Gruppe Pausieren, Aus, An; Haus-Schalter
 - [ ] Manuell fahren (Rollladen und Gruppe, Position und Zeit), Stopp, „Fortsetzen“ fährt zurück
 - [ ] Manuell bei aktivem Schutzplan gesperrt, Stopp geht
+- [ ] Kontakt: Tür offen → fährt nicht zu / fährt hoch; Tür zu → holt nach; auch während der Fahrt
+- [ ] Sensor abziehen: nach 30 Minuten Reparatureintrag, Verhalten wie gewählt
+- [ ] Sonnenkarte: Verlauf und Fensterrichtungen stimmen mit dem Haus überein; Vorschau plausibel
 - [ ] Nach Neustart/Verbindungsabbruch: Panel lädt wieder; `panel_error` in der Diagnose
 - [ ] Sonnenschutz fest und berechnet; „Nächste Freigabe“ plausibel
 - [ ] Schutzplan (Sturm: Position, Frost: Begrenzung)

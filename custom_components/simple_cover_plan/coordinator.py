@@ -22,6 +22,7 @@ from .const import (
     ISSUE_HOLIDAYS_UNAVAILABLE,
     ISSUE_MISSING_COVER,
     ISSUE_MOVE_FAILED,
+    ISSUE_SENSOR_FAILED,
     SCAN_INTERVAL_MINUTES,
     STATE_SAVE_DELAY,
 )
@@ -213,6 +214,10 @@ class SimpleCoverPlanCoordinator(DataUpdateCoordinator[dict[str, Decision]]):
             self._set_issue(missing_id, missing, ISSUE_MISSING_COVER, placeholders)
             failed = controller.failures.get(cover.id, 0) >= REPEATED_FAILURES
             self._set_issue(failed_id, failed, ISSUE_MOVE_FAILED, placeholders)
+        for entity_id, names in controller.failed_sensors().items():
+            issue_id = f"{ISSUE_SENSOR_FAILED}_{entity_id}"
+            known.add(issue_id)
+            self._set_issue(issue_id, True, ISSUE_SENSOR_FAILED, {"entity": entity_id, "used_by": ", ".join(names)})
         for issue_id in list(self._issue_ids):
             if issue_id != ISSUE_HOLIDAYS_UNAVAILABLE and issue_id not in known:
                 self._set_issue(issue_id, False, "")

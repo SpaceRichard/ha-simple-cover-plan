@@ -130,6 +130,10 @@
     "move_failed": {
       "title": "Rollladen erreicht seine Position nicht",
       "description": "{cover} ({entity}) hat die Zielposition mehrfach hintereinander nicht erreicht. Prüfe das Gerät."
+    },
+    "sensor_failed": {
+      "title": "Sensor nicht verfügbar",
+      "description": "{entity} ist seit mehr als 30 Minuten nicht verfügbar. Verwendet von: {used_by}. Prüfe das Gerät oder ändere die Einstellung im Panel von SimpleCoverPlan."
     }
   },
   "services": {
