@@ -26,6 +26,33 @@ komplizierter werden. Alles besteht aus vier Bausteinen:
 | **Plan** | Was wann passiert |
 | **Zuweisung** | Plan an Haus, Gruppe oder Rollladen, mit Priorität |
 
+### Beispiele
+Alle Bilder zeigen Beispieldaten.
+
+**Status: was gilt gerade und warum**
+
+![Status mit Gruppen Erdgeschoss und Obergeschoss](docs/images/status_de.png)
+
+**Sonne und Vorschau**
+
+![Sonnenkarte und Fahrten für heute und morgen](docs/images/sun_de.png)
+
+**Prioritäten: Schutzpläne fürs Haus, Zeitplan und Sonnenschutz je Gruppe**
+
+![Prioritäten mit Rauchalarm und Sturm](docs/images/priorities_de.png)
+
+**Pläne: Sonnenschutz und Rauchalarm**
+
+![Plan Sonnenschutz und Schutzplan Rauchalarm](docs/images/plans_de.png)
+
+**Rollladen mit Türkontakt**
+
+![Einstellungen der Terrassentür](docs/images/covers_de.png)
+
+**Gruppen mit Fahrreihenfolge**
+
+![Gruppe Erdgeschoss](docs/images/groups_de.png)
+
 ### Funktionen
 - **Zeitplan** je Tagestyp: Uhrzeit oder Sonnenereignis mit Versatz, optional Zufall. „Bis: Keine Aktion“
   lässt den Rollladen zu, bis er von Hand geöffnet wird.
@@ -121,6 +148,33 @@ complex. It consists of four building blocks:
 | **Group** | Collects covers, with driving order and gap |
 | **Plan** | What happens when |
 | **Assignment** | Binds a plan to the house, a group or a cover, with a priority |
+
+### Examples
+All pictures show sample data.
+
+**Status: what applies now and why**
+
+![Status with ground floor and upper floor](docs/images/status_en.png)
+
+**Sun and preview**
+
+![Sun card and drives of today and tomorrow](docs/images/sun_en.png)
+
+**Priorities: protection plans for the house, schedule and sun protection per group**
+
+![Priorities with smoke alarm and storm](docs/images/priorities_en.png)
+
+**Plans: sun protection and smoke alarm**
+
+![Sun protection plan and smoke alarm protection plan](docs/images/plans_en.png)
+
+**Cover with a door contact**
+
+![Settings of the patio door](docs/images/covers_en.png)
+
+**Groups with driving order**
+
+![Group ground floor](docs/images/groups_en.png)
 
 ### Features
 - **Schedule** per day type: clock time or sun event with offset, optional randomness. “Until: No action”
