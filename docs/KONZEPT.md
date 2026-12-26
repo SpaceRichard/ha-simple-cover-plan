@@ -1,4 +1,4 @@
-# SimpleCoverPlan – Konzept (kompakt, Stand 0.7.0)
+# SimpleCoverPlan – Konzept (kompakt, Stand 0.7.2)
 
 Kompakte Fassung des Konzeptdokuments, passend zum Code 0.7.0.
 
@@ -50,6 +50,11 @@ Fehlt einem Plan die Zeile, gilt die nächste zutreffende. Ein Feiertag zählt a
 ## Fahren und Pause
 - Beim ersten Sehen fährt nichts. Gefahren wird nur bei geändertem Soll.
 - Manuelle Fahrt: Pause bis zum nächsten Planwechsel oder für eine Dauer.
+- Manuell aus dem Panel (Status je Rollladen und Gruppe mit Fahrabstand, Rollläden unten): danach immer
+  Pause bis Planwechsel; „Aus“ bleibt „Aus“. Aktiver Schutzplan (auch Begrenzung) sperrt das Fahren,
+  Stopp geht immer. Bei ausgeschalteter Automatik keine Sperre.
+- „Fortsetzen“ (auch nach Taster-Fahrten und per Dienst) fährt sofort auf die Planposition.
+- Panel-Fehler landen im Debug-Protokoll (`panel_error`), Laden wird automatisch wiederholt.
 - Gruppe „Aus“: Pause bis Widerruf. Schutzpläne mit „durchbricht die Pause“ greifen trotzdem.
 - Eine Minute nach der Fahrt wird die Position geprüft; kein automatischer Wiederholversuch.
 

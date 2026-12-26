@@ -634,7 +634,7 @@ test("help tab is grouped into introduction, setup and tips", async () => {
   await tick(10);
   tab(panel, "help");
   assert.deepEqual($$(panel, "h2.group").map((h) => h.textContent), ["Einleitung", "Einrichtung", "Hinweise und Tipps"]);
-  assert.equal($$(panel, ".help").length, 10);
+  assert.equal($$(panel, ".help").length, 11);
   assert.match($(panel, "main").textContent, /Einrichten in fünf Schritten/);
 });
 
@@ -927,4 +927,83 @@ test("help shows measuring sketches whose legend matches the form fields", async
   assert.equal(legend(sketches[1]).length, 4);
   assert.equal(sketches[0].querySelectorAll("text").length, 3);
   assert.equal(sketches[1].querySelectorAll("text").length, 4);
+});
+
+function withManual(extra = {}) {
+  const env = setup(extra);
+  const original = env.hass.callWS;
+  env.hass.callWS = async (msg) => {
+    if (msg.type.endsWith("/manual")) {
+      env.calls.ws.push(msg);
+      return { driven: ["c1"], locked: {}, unavailable: [] };
+    }
+    if (msg.type.endsWith("/panel_error")) {
+      env.calls.ws.push(msg);
+      return null;
+    }
+    return original(msg);
+  };
+  return env;
+}
+
+test("drive by hand: covers tab box, status per cover and group", async () => {
+  const { panel, calls } = withManual();
+  await tick(10);
+  click(panel, "manual-drive", { group: "g1", position: "0" });
+  await tick(10);
+  click(panel, "manual-stop", { cover: "c1" });
+  await tick(10);
+  tab(panel, "covers");
+  await tick(10);
+  change($(panel, 'select[data-manual="position"]'), "30");
+  $(panel, "[data-manual-box] button.action:not(.secondary):not(.danger)").dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+  await tick(10);
+  const sent = calls.ws.filter((m) => m.type.endsWith("/manual")).map(({ type, ...rest }) => rest);
+  assert.deepEqual(sent, [
+    { action: "drive", group_id: "g1", position: 0 },
+    { action: "stop", cover_id: "c1" },
+    { action: "drive", cover_id: "c1", position: 30 },
+  ]);
+});
+
+test("drive by hand is locked while a protection plan is active, stop is not", async () => {
+  const env = setup();
+  const original = env.hass.callWS;
+  env.hass.callWS = async (msg) => {
+    const reply = await original(msg);
+    if (msg.type.endsWith("/status")) reply.covers.c1.locked = "Storm";
+    return reply;
+  };
+  await tick(10);
+  tab(env.panel, "covers");
+  await tick(10);
+  const box = $(env.panel, "[data-manual-box]");
+  assert.ok([...box.querySelectorAll("[data-drive]")].every((b) => b.disabled));
+  assert.ok(!box.querySelector('[data-action="manual-stop"]').disabled);
+  assert.match(box.textContent, /Locked by protection plan: Storm/);
+});
+
+test("load errors are retried by button and reported to the debug log", async () => {
+  localStorage.clear();
+  const env = withManual();
+  const good = env.hass.callWS;
+  let fail = true;
+  env.hass.callWS = async (msg) => {
+    if (fail) throw 3;
+    return good(msg);
+  };
+  const panel = document.createElement("simple-cover-plan-panel");
+  document.body.appendChild(panel);
+  panel.hass = env.hass;
+  await tick(10);
+  assert.match($(panel, "main").textContent, /connection error 3/);
+  fail = false;
+  click(panel, "reload");
+  await tick(20);
+  assert.match($(panel, "main").textContent, /Upper floor/);
+  const report = env.calls.ws.find((m) => m.type.endsWith("/panel_error"));
+  assert.equal(report.errors[0].where, "load");
+  assert.equal(report.errors[0].version, "0.7.2");
+  assert.equal(localStorage.getItem("simple_cover_plan_errors"), "[]");
+  panel.remove();
 });

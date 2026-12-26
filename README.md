@@ -37,6 +37,7 @@ komplizierter werden. Alles besteht aus vier Bausteinen:
   Position, Sperre oder Begrenzung.
 - **Tagestypen:** Werktag, Wochenende, Feiertag, Ferien, Abwesend, Sondertag. Schulferien optional.
 - **Manuelle Bedienung** wird erkannt und pausiert die Automatik für diesen Rollladen.
+- **Manuell fahren** aus dem Panel, je Rollladen oder Gruppe, mit Stopp. Bei aktivem Schutzplan gesperrt.
 - **Eigenes Panel** (Deutsch/Englisch) mit Status: warum ein Rollladen so steht, was als Nächstes kommt
   und was passiert ist.
 
@@ -129,6 +130,7 @@ complex. It consists of four building blocks:
   with a position, a hold or a limit.
 - **Day types:** workday, weekend, public holiday, school holidays, away, special day.
 - **Manual operation** is detected and pauses the automation for that cover.
+- **Drive by hand** from the panel, per cover or group, with stop. Locked while a protection plan is active.
 - **Own panel** (English/German) with a status view: why a cover is where it is, what comes next and
   what happened.
 

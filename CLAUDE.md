@@ -34,7 +34,7 @@ custom_components/simple_cover_plan/
   host_ha.py       HA implementation of Host
   coordinator.py   loop, listeners, storage, holidays, repair issues
   ws_api.py        WebSocket API (admin only): model get/save, settings get/save, status, effective,
-                   preview, house/set
+                   preview, house/set, manual (drive/stop), panel_error
   state.py         Settings (config entry options) and RuntimeState (persisted)
   settings_schema.py  validation of options
   frontend/        panel.js (one web component, no build step), model.js (pure helpers), i18n.js
@@ -71,6 +71,9 @@ elsewhere and run both test suites on that copy.
   Other plans are collected and sorted by priority.
 - A limit applies to decisions of plans with lower priority than the limit.
 - "Pause until plan change" ends when a different plan wins, not when a position changes.
+- Driving from the panel always pauses until plan change (never replaces "Off"), sets
+  `last_targets` to None and is locked while a protection plan yields any outcome (limits too). Stop is
+  never locked. `resume` sets `last_targets` to None, so it returns to the plan position at once.
 - Group "Off" = pause without end. Protection plans with `breaks_pause` (default) still apply.
 - Manual moves are detected by the expected target, not by the HA context. Real covers overshoot and settle
   back (tests/controller/test_overshoot.py): a reversal within the tolerance of the target is not manual.
@@ -89,7 +92,7 @@ elsewhere and run both test suites on that copy.
   `frontend/model.js` (factory default) → `panel.js` → `i18n.js` (EN and DE) → `tests/js/dump_defaults.mjs`.
 - **New setting:** `state.Settings` → `settings_schema.py` (defaults and schema) → panel Settings tab →
   `config_flow.py` only if it belongs in the HA options too. Removed keys must still load.
-- **New release:** bump `const.VERSION`, `manifest.json` and the `?v=` of the two imports in `panel.js`
+- **New release:** bump `const.VERSION`, `manifest.json` and the `?v=` URLs and `PANEL_VERSION` in `panel.js`
   together (a test checks this; browsers cache the modules).
 - Panel: escape all user strings with `M.esc`; change model or settings, then `_changed(root)`.
 

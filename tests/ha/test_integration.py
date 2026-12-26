@@ -356,3 +356,26 @@ async def test_timed_cover_uses_open_close_stop(
     await _tick(hass, freezer, seconds=30)
     assert len(stops) == 2
     assert mock_entry.runtime_data.controller.state.positions == {"c1": 0.0, "c2": 0.0}
+
+
+async def test_websocket_manual_drive_and_panel_error(
+    hass: HomeAssistant, hass_ws_client, mock_entry, stored_model, cover_calls
+) -> None:
+    set_cover(hass, "cover.example_1", 100)
+    set_cover(hass, "cover.example_2", 100)
+    assert await hass.config_entries.async_setup(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    controller = mock_entry.runtime_data.controller
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "simple_cover_plan/manual", "action": "drive", "cover_id": "c1", "position": 40})
+    reply = await client.receive_json()
+    assert reply["success"] and reply["result"]["driven"] == ["c1"]
+    await hass.async_block_till_done()
+    assert cover_calls[-1].data == {"entity_id": "cover.example_1", "position": 40}
+    assert "c1" in controller.state.pauses
+    await client.send_json({"id": 2, "type": "simple_cover_plan/manual", "action": "drive", "group_id": "nope", "position": 1})
+    assert not (await client.receive_json())["success"]
+    error = {"at": "a", "where": "load", "tab": "status", "message": "boom", "version": "0.7.2", "browser": "x"}
+    await client.send_json({"id": 3, "type": "simple_cover_plan/panel_error", "errors": [error]})
+    assert (await client.receive_json())["success"]
+    assert "message=boom" in controller.state.debug_log[-1]

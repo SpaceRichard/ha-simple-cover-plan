@@ -31,6 +31,8 @@ def async_setup_ws_api(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_save_settings)
     websocket_api.async_register_command(hass, ws_preview)
     websocket_api.async_register_command(hass, ws_set_house)
+    websocket_api.async_register_command(hass, ws_manual)
+    websocket_api.async_register_command(hass, ws_panel_error)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "simple_cover_plan/model/get"})
@@ -182,4 +184,77 @@ async def ws_set_house(hass: HomeAssistant, connection: websocket_api.ActiveConn
     controller.state.house_enabled = msg["enabled"]
     controller.save_state()
     await coordinator.async_refresh()
+    connection.send_result(msg["id"], None)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "simple_cover_plan/manual",
+        vol.Required("action"): vol.In(["drive", "stop"]),
+        vol.Exclusive("cover_id", "target"): str,
+        vol.Exclusive("group_id", "target"): str,
+        vol.Optional("position"): vol.All(vol.Coerce(int), vol.Range(min=0, max=100)),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_manual(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Drive or stop one cover or a group by hand."""
+    coordinator = get_coordinator(hass)
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_loaded", "SimpleCoverPlan is not loaded")
+        return
+    controller = coordinator.controller
+    group_id = msg.get("group_id")
+    if group_id:
+        group = controller.model.groups.get(group_id)
+        cover_ids = list(group.members) if group else []
+    else:
+        cover_ids = [msg["cover_id"]] if msg.get("cover_id") in controller.model.covers else []
+    if not cover_ids:
+        connection.send_error(msg["id"], "unknown_target", "Unknown cover or group")
+        return
+    result: dict[str, Any] = {}
+    if msg["action"] == "stop":
+        await controller.async_manual_stop(cover_ids)
+    elif "position" in msg:
+        result = await controller.async_manual_drive(cover_ids, msg["position"], group_id)
+    else:
+        connection.send_error(msg["id"], "invalid_position", "A position is required")
+        return
+    await coordinator.async_refresh()
+    connection.send_result(msg["id"], result)
+
+
+_ERROR_TEXT = vol.All(str, vol.Length(max=2000))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "simple_cover_plan/panel_error",
+        vol.Required("errors"): vol.All(
+            [
+                {
+                    vol.Required("at"): _ERROR_TEXT,
+                    vol.Required("where"): _ERROR_TEXT,
+                    vol.Required("tab"): _ERROR_TEXT,
+                    vol.Required("message"): _ERROR_TEXT,
+                    vol.Required("version"): _ERROR_TEXT,
+                    vol.Required("browser"): _ERROR_TEXT,
+                }
+            ],
+            vol.Length(max=20),
+        ),
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_panel_error(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Errors of the panel, kept in the debug log of the integration."""
+    coordinator = get_coordinator(hass)
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_loaded", "SimpleCoverPlan is not loaded")
+        return
+    for error in msg["errors"]:
+        coordinator.controller.panel_error(**error)
     connection.send_result(msg["id"], None)

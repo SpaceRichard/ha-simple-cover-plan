@@ -14,9 +14,9 @@ from typing import Any
 
 from .engine import Context, DateRule, DayTypeResolver, Debouncer, Decision, DecisionKind, check_position, resolve
 from .engine import schedule_drives, should_drive
-from .engine.models import DayType, Model, ProtectionPlan, SunPlan
+from .engine.models import TARGET_COVER, TARGET_GROUP, DayType, Model, ProtectionPlan, SunPlan, Target
 from .engine.pause import Pause
-from .engine.plans import protection_active, sun_conditions_met
+from .engine.plans import evaluate_plan, protection_active, sun_conditions_met
 from .engine.preview import next_window, plan_window
 from .engine.windows import open_until
 from .engine.inheritance import effective_plans
@@ -80,6 +80,7 @@ class Controller:
         self.failures: dict[str, int] = {}
         self.sun_released = False
         self.day_type = DayType.WORKDAY
+        self._ctx: Context | None = None  # context of the last evaluation
         # Hooks set by the integration layer.
         self.request_refresh: Callable[[], None] = lambda: None
         self.save_state: Callable[[], None] = lambda: None
@@ -198,6 +199,7 @@ class Controller:
     async def async_evaluate(self) -> dict[str, Decision]:
         now = self.host.now()
         ctx = self._build_context(now)
+        self._ctx = ctx
         decisions: dict[str, Decision] = {}
         changed = False
         for cover in self.model.covers.values():
@@ -446,7 +448,7 @@ class Controller:
                     self.state.last_targets[cover_id] = None
                 entries = self.state.history.get(cover_id)
                 # "moved by hand" already says that the cover is paused.
-                if new and not (decision.kind is DecisionKind.PAUSED and entries and entries[-1]["event"] == "manual"):
+                if new and not (decision.kind is DecisionKind.PAUSED and entries and entries[-1]["event"].startswith("manual")):
                     self._log(cover_id, decision.kind.value, plan=plan)
                 continue
             target = decision.position
@@ -677,8 +679,137 @@ class Controller:
         for cover_id in cover_ids:
             if self.state.pauses.pop(cover_id, None) is not None:
                 self._log(cover_id, "resumed")
+                # Forget the last target so that the cover returns to the plan position now.
+                self.state.last_targets[cover_id] = None
         self.save_state()
         self.request_refresh()
+
+    # -------------------------------------------------------------- manual control
+
+    def locking_plan(self, cover_id: str, ctx: Context | None = None) -> str | None:
+        """Name of an active protection plan that forbids driving this cover by hand."""
+        ctx = ctx or self._ctx
+        cover = self.model.covers.get(cover_id)
+        if ctx is None or cover is None:
+            return None
+        if not ctx.house_enabled or not self.state.cover_enabled.get(cover_id, True) or not cover.enabled:
+            return None  # without automation the protection plans do not act either
+        plans, _ = effective_plans(cover, self.model)
+        for effective in plans:
+            plan = effective.plan
+            if isinstance(plan, ProtectionPlan) and evaluate_plan(plan, cover, ctx).kind != "nothing":
+                return plan.name
+        return None
+
+    async def async_manual_drive(self, cover_ids: list[str], position: int, group_id: str | None = None) -> dict:
+        """Drive covers by hand (panel). The automation pauses until the next plan change."""
+        ctx = self._build_context(self.host.now())
+        locked: dict[str, str] = {}
+        unavailable: list[str] = []
+        commands: dict[str, Decision] = {}
+        source = Target(TARGET_GROUP, group_id) if group_id else None
+        for cover_id in cover_ids:
+            cover = self.model.covers.get(cover_id)
+            if cover is None:
+                continue
+            plan_name = self.locking_plan(cover_id, ctx)
+            if plan_name is not None:
+                locked[cover_id] = plan_name
+                self.trace("manual_locked", cover_id, plan=plan_name)
+                continue
+            if self.cover_info(cover_id) is None:
+                unavailable.append(cover_id)
+                self.trace("manual_unavailable", cover_id)
+                continue
+            self._pause_for_manual(cover_id, ctx)
+            self._log(cover_id, "manual_drive", position=position)
+            commands[cover_id] = Decision(
+                DecisionKind.POSITION, position, source_target=source or Target(TARGET_COVER, cover_id)
+            )
+        for command in schedule_drives(commands, self.model, self._rng):
+            if command.delay_s <= 0:
+                await self._issue_manual(command.cover_id, position)
+            else:
+                self._pending[command.cover_id] = self.host.call_later(
+                    command.delay_s, self._delayed_manual(command.cover_id, position)
+                )
+        self.save_state()
+        return {"driven": list(commands), "locked": locked, "unavailable": unavailable}
+
+    async def async_manual_stop(self, cover_ids: list[str]) -> None:
+        """Stop covers. Always possible, also while a protection plan is active."""
+        ctx = self._build_context(self.host.now())
+        for cover_id in cover_ids:
+            cover = self.model.covers.get(cover_id)
+            if cover is None:
+                continue
+            info = self.cover_info(cover_id)
+            busy = (
+                cover_id in self._pending
+                or cover_id in self._motion
+                or cover_id in self._expected
+                or bool(info and info.moving)
+            )
+            self._cancel_pending(cover_id)
+            # Stopping a cover that is at rest changes nothing; neither does stopping a protection drive.
+            if busy and self.locking_plan(cover_id, ctx) is None:
+                self._pause_for_manual(cover_id, ctx)
+            self._log(cover_id, "manual_stop")
+            if cover_id in self._motion:
+                await self.async_stop(cover_id)
+            else:
+                await self.host.async_command(cover.entity, "stop")
+        self.save_state()
+
+    def _pause_for_manual(self, cover_id: str, ctx: Context) -> None:
+        self._cancel_pending(cover_id)
+        self._expected.pop(cover_id, None)
+        self._settling.pop(cover_id, None)
+        self._awaiting_check.pop(cover_id, None)
+        cancel = self._checks.pop(cover_id, None)
+        if cancel:
+            cancel()
+        # No known target any more: resuming or the next plan drives again.
+        self.state.last_targets[cover_id] = None
+        current = self.state.pauses.get(cover_id)
+        if current is not None and current.until is None and not current.until_plan_change:
+            return  # "off until revoked" stays
+        now = self.host.now()
+        plain = resolve(self.model.covers[cover_id], self.model, replace(ctx, pauses={}))
+        staged = self._staged_plan(plain)
+        if staged is not None:
+            # During a staged opening the second step is dropped until the next window starts.
+            upcoming = next_window(staged, self._preview_context())
+            if upcoming is not None:
+                self.state.pauses[cover_id] = Pause(started=now, until=upcoming[0])
+                return
+        self.state.pauses[cover_id] = Pause(started=now, until_plan_change=True, source_plan_id=plain.plan_id)
+
+    async def _issue_manual(self, cover_id: str, position: int) -> None:
+        cover = self.model.covers.get(cover_id)
+        if cover is None:
+            return
+        info = self.cover_info(cover_id)
+        start = info.position if info else None
+        if cover.drive == "time":
+            await self._timed_drive(cover_id, position)
+        else:
+            await self.host.async_set_position(cover.entity, position)
+        self.host.fire_event("moved", {"cover": cover.entity, "from": start, "to": position, "reason": "manual"})
+
+    def _delayed_manual(self, cover_id: str, position: int):
+        async def run() -> None:
+            self._pending.pop(cover_id, None)
+            # A protection plan may have become active while waiting for the drive gap.
+            if self.locking_plan(cover_id, self._build_context(self.host.now())) is None:
+                await self._issue_manual(cover_id, position)
+
+        return run
+
+    def panel_error(self, **data: str) -> None:
+        """An error reported by the panel, for the debug log."""
+        self.trace("panel_error", **{key: " ".join(value.split())[:300] for key, value in data.items()})
+        self.save_state()
 
     def set_special_day(self, day: date, enabled: bool = True) -> None:
         if enabled:
@@ -784,6 +915,7 @@ class Controller:
                     "next": self.next_change(cover_id) if cover_id in self.model.covers else None,
                     "history": list(reversed(self.state.history.get(cover_id, []))),
                     "pause": pause_info(cover_id),
+                    "locked": self.locking_plan(cover_id),
                     "last_move": self.last_move.get(cover_id),
                     "chain": [chain_entry(entry) for entry in decision.chain],
                 }

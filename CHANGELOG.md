@@ -2,6 +2,13 @@
 
 Package labels are the delivery rounds; the integration version is in `manifest.json`.
 
+## 0.7.2
+- Drive by hand from the panel: per cover and group in the status, and at the end of the Covers tab; stop
+  included. Pauses until the next plan change; locked while a protection plan is active.
+- “Resume” now returns to the plan position at once (also after a move with a wall button and via the service).
+- Panel errors are written to the debug log; loading is retried automatically, with a “Reload” button.
+- Help: control by position or by time.
+
 ## 0.7.1
 - Help: sketches showing how to measure a window and a roof window.
 
