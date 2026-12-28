@@ -1,6 +1,9 @@
 {
   "domain": "simple_cover_plan",
   "name": "SimpleCoverPlan",
+  "categories": [
+    "blinds_curtains"
+  ],
   "codeowners": [
     "@SpaceRichard"
   ],
