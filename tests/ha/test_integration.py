@@ -424,3 +424,18 @@ async def test_options_holiday_step_shows(hass: HomeAssistant, mock_entry, store
         result["flow_id"], {"holiday_source": "none", "holiday_state": "BW"}
     )
     assert result["type"] == "create_entry"
+
+
+async def test_sidebar_entry_follows_the_settings(hass: HomeAssistant, mock_entry, stored_model) -> None:
+    assert await hass.config_entries.async_setup(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    panel = hass.data["frontend_panels"]["simple-cover-plan"]
+    assert (panel.sidebar_title, panel.sidebar_icon) == ("Cover Plan", "mdi:blinds")
+    assert panel.config_panel_domain == "simple_cover_plan"
+    hass.config_entries.async_update_entry(mock_entry, options={"panel_title": "Shutters", "panel_icon": "mdi:curtains"})
+    await hass.async_block_till_done()
+    panel = hass.data["frontend_panels"]["simple-cover-plan"]
+    assert (panel.sidebar_title, panel.sidebar_icon) == ("Shutters", "mdi:curtains")
+    hass.config_entries.async_update_entry(mock_entry, options={"panel_show": False})
+    await hass.async_block_till_done()
+    assert hass.data["frontend_panels"]["simple-cover-plan"].sidebar_title is None

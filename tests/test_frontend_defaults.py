@@ -32,6 +32,14 @@ def test_protection_plan_without_sensor_can_be_saved() -> None:
     assert model_from_dict(data).plans["p"].conditions[0].sensor == ""
 
 
+def test_panel_offers_the_same_sidebar_icons() -> None:
+    from custom_components.simple_cover_plan.const import PANEL_ICONS
+
+    source = (ROOT / "custom_components/simple_cover_plan/frontend/panel.js").read_text()
+    line = next(line for line in source.splitlines() if line.startswith("const SIDEBAR_ICONS"))
+    assert json.loads(line.split("=", 1)[1].strip().rstrip(";")) == PANEL_ICONS
+
+
 def test_panel_module_imports_carry_the_current_version() -> None:
     """Browsers cache the panel modules: every import must change together with the version."""
     from custom_components.simple_cover_plan.const import VERSION

@@ -29,6 +29,7 @@ from .const import (
 from .controller import REPEATED_FAILURES, Controller
 from .engine import Decision, model_to_dict
 from .engine.models import Model
+from .panel import async_register_panel
 from .state import Settings
 from .holidays_source import HolidayFetchError, async_fetch_api
 
@@ -143,6 +144,7 @@ class SimpleCoverPlanCoordinator(DataUpdateCoordinator[dict[str, Decision]]):
         self.controller.settings = new
         self.controller.trace("settings_changed", settings=new)
         self.async_setup_listeners()
+        await async_register_panel(self.hass, new)  # title, icon or visibility may have changed
         source_changed = (old.holiday_source, old.holiday_state) != (new.holiday_source, new.holiday_state)
         if source_changed:
             await self.async_refresh_holidays()

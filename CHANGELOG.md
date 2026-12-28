@@ -16,6 +16,7 @@ Package labels are the delivery rounds; the integration version is in `manifest.
 - Fix: a person in another zone counts as away.
 - Fix: an unfinished condition without a sensor no longer blocks saving; panel errors are readable.
 - Repeated “change too small” entries are collapsed; shorter texts for the sensor failure choice.
+- Settings: name, icon and visibility of the sidebar entry; a settings button on the integration page opens the panel.
 - Publication: Marketplace installation in the README, hassfest and HACS checks, manifest sorted.
 
 ## 0.8.0

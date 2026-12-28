@@ -78,6 +78,10 @@ Fehlt einem Plan die Zeile, gilt die nächste zutreffende. Ein Feiertag zählt a
   manuelle Fahren nicht). Reparatureintrag für jeden ausgefallenen Sensor oder Kontakt.
 - Status: Sonnenkarte (einmal, Auswahl wird im Browser gemerkt) und Tagesbalken heute/morgen aus den Zeitfenstern (0.9.0).
 
+## Seitenleiste (0.9.0)
+Name, Icon (Auswahl) und Anzeige stehen in den Einstellungen. Ohne Eintrag: Adresse `/simple-cover-plan`
+oder der Knopf „SimpleCoverPlan settings“ auf der Seite der Integration.
+
 ## Schulferien (optional)
 `https://schulferien-api.de/api/v2/{Jahr}?states={Land}`, wöchentlich oder manuell. Nur der Datumsteil zählt.
 

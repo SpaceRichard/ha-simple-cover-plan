@@ -41,6 +41,19 @@ STATE_NAMES = {
 }
 STATE_CODES = list(STATE_NAMES)
 
+# Sidebar entry of the panel
+PANEL_TITLE = "Cover Plan"
+PANEL_ICONS = [
+    "mdi:blinds",
+    "mdi:blinds-horizontal",
+    "mdi:window-shutter",
+    "mdi:window-shutter-settings",
+    "mdi:roller-shade",
+    "mdi:curtains",
+    "mdi:sun-clock",
+    "mdi:home-clock",
+]
+
 EVENT_MOVED = f"{DOMAIN}_moved"
 EVENT_MOVE_FAILED = f"{DOMAIN}_move_failed"
 

@@ -53,7 +53,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SimpleCoverPlanConfigEnt
     coordinator.async_setup_listeners()
     await coordinator.async_config_entry_first_refresh()
 
-    await async_register_panel(hass)
+    await async_register_panel(hass, coordinator.controller.settings)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     coordinator.async_start_holiday_schedule()
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))

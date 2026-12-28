@@ -97,7 +97,8 @@ Braucht den Marketplace (ab Home Assistant 2026.11 eingebaut, früher HACS) mit 
 3. Home Assistant neu starten.
 
 **Danach:** *Einstellungen → Geräte & Dienste → Integration hinzufügen → SimpleCoverPlan*. Das Panel
-**Cover Plan** erscheint in der Seitenleiste (nur für Administratoren).
+**Cover Plan** erscheint in der Seitenleiste (nur für Administratoren). Name, Icon und Anzeige stellst du im
+Panel unter *Einstellungen → Seitenleiste* ein.
 
 **Update:** im Marketplace aktualisieren bzw. den Ordner ersetzen, neu starten, Browser hart neu laden.
 
@@ -233,7 +234,8 @@ account.
 3. Restart Home Assistant.
 
 **Then:** *Settings → Devices & services → Add integration → SimpleCoverPlan*. The **Cover Plan** panel
-appears in the sidebar (administrators only).
+appears in the sidebar (administrators only). Name, icon and visibility are set in the panel under
+*Settings → Sidebar*.
 
 **Update:** update in the Marketplace or replace the folder, restart, hard-reload the browser.
 

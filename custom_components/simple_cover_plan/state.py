@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any
 
+from .const import PANEL_ICONS, PANEL_TITLE
 from .engine.pause import Pause
 
 PAUSE_PLAN_CHANGE = "plan_change"
@@ -31,6 +32,9 @@ class Settings:
     weekend_days: list[int] = field(default_factory=lambda: [5, 6])  # Monday = 0
     day_entries: list[dict] = field(default_factory=list)  # public holidays and special days by date
     position_step: int = 10  # panel only: steps of the position choices
+    panel_title: str = PANEL_TITLE
+    panel_icon: str = PANEL_ICONS[0]
+    panel_show: bool = True  # show the panel in the sidebar
 
     @classmethod
     def from_options(cls, options: Mapping[str, Any]) -> Settings:

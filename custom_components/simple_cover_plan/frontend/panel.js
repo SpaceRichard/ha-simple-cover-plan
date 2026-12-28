@@ -31,7 +31,14 @@ function errorText(err) {
   }
 }
 
+// Same list as PANEL_ICONS in const.py (a test compares them).
+const SIDEBAR_ICONS = ["mdi:blinds", "mdi:blinds-horizontal", "mdi:window-shutter", "mdi:window-shutter-settings", "mdi:roller-shade", "mdi:curtains", "mdi:sun-clock", "mdi:home-clock"];
+
+// Changing the sidebar entry makes Home Assistant build the panel anew: go back to the settings then.
+let returnToSettings = 0;
+
 const STYLE = `
+.chip.on[data-action="panel-icon"] { border-color: var(--primary-color, #03a9f4); background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
 .fields2 select, .field select { max-width:100%; text-overflow:ellipsis; }
 .bar-row { display:grid; grid-template-columns:minmax(0,104px) minmax(0,1fr); gap:8px; align-items:center; width:100%; border:0; background:transparent; color:inherit; font:inherit; font-size:13px; padding:3px 0; text-align:left; cursor:pointer; }
 .bar-name { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -123,7 +130,8 @@ export class SimpleCoverPlanPanel extends HTMLElement {
   constructor() {
     super();
     this._hass = null;
-    this._tab = "status";
+    this._tab = Date.now() < returnToSettings ? "settings" : "status";
+    returnToSettings = 0;
     this._model = null;
     this._settings = null;
     this._status = null;
@@ -471,6 +479,7 @@ export class SimpleCoverPlanPanel extends HTMLElement {
     if (custom) return this._customChange(custom, el);
     const path = el.dataset.path;
     if (!path || !this._model) return;
+    if (path.startsWith("s.panel_")) returnToSettings = Date.now() + 15000;
     const [obj, rel, root] = this._resolve(path);
     const kind = el.dataset.kind || "str";
     if (kind === "timekind") {
@@ -685,6 +694,11 @@ export class SimpleCoverPlanPanel extends HTMLElement {
           .then(() => this._refreshStatus())
           .catch((err) => this._banner("error", this._t("common.error", { message: this._report("test mode", err) })));
         return;
+      case "panel-icon":
+        returnToSettings = Date.now() + 15000;
+        this._settings.options.panel_icon = d.icon;
+        this._changed("settings");
+        return this._render();
       case "house-toggle":
         this._hass.callWS({ type: "simple_cover_plan/house/set", enabled: d.enabled === "true" }).then(() => this._refreshStatus());
         return;
@@ -1801,7 +1815,18 @@ export class SimpleCoverPlanPanel extends HTMLElement {
       </div></div>`;
     const display = `<div class="card"><h2>${M.esc(this._t("settings.display"))}</h2>
       ${this._field(this._t("settings.position_step"), this._select("s.position_step", o.position_step ?? 10, [1, 5, 10].map((v) => [v, this._t(`settings.step.${v}`)]), "int", 'data-rerender="1"'))}</div>`;
-    return `${lists}<div class="max3">${presence}${daytypes}${school}${pause}${check}${drive}${display}</div>`;
+    const icons = SIDEBAR_ICONS.map((icon) => {
+      const on = (o.panel_icon || SIDEBAR_ICONS[0]) === icon;
+      return `<button class="chip ${on ? "on" : ""}" data-action="panel-icon" data-icon="${icon}" aria-pressed="${on}" aria-label="${icon.slice(4)}" title="${icon.slice(4)}"><ha-icon icon="${icon}"></ha-icon></button>`;
+    }).join("");
+    const sidebar = `<div class="card"><h2>${M.esc(this._t("settings.sidebar"))}</h2>
+      <div class="fields2">
+        <label><input type="checkbox" data-path="s.panel_show" data-kind="bool" ${o.panel_show !== false ? "checked" : ""}> ${M.esc(this._t("settings.sidebar_show"))}</label>
+        ${this._field(this._t("settings.sidebar_title"), this._input("s.panel_title", o.panel_title ?? "Cover Plan", "str", { attrs: 'maxlength="40" placeholder="Cover Plan"' }))}
+      </div>
+      <div class="muted">${M.esc(this._t("settings.sidebar_icon"))}</div><div class="chips">${icons}</div>
+      <p class="muted">${M.esc(this._t("settings.sidebar_help"))}</p></div>`;
+    return `${lists}<div class="max3">${presence}${daytypes}${school}${pause}${check}${drive}${display}${sidebar}</div>`;
   }
 
   // -- help
