@@ -27,10 +27,9 @@ def test_panel_factories_produce_valid_models() -> None:
     assert model_to_dict(model_from_dict(model_to_dict(model))) == model_to_dict(model)
 
 
-def test_protection_plan_without_sensor_is_rejected() -> None:
+def test_protection_plan_without_sensor_can_be_saved() -> None:
     data = {"plans": [{"id": "p", "type": "protection", "conditions": [{"sensor": "", "op": ">", "value": 1}], "effect": {"kind": "hold"}}]}
-    with pytest.raises(ValueError, match="sensor"):
-        model_from_dict(data)
+    assert model_from_dict(data).plans["p"].conditions[0].sensor == ""
 
 
 def test_panel_module_imports_carry_the_current_version() -> None:

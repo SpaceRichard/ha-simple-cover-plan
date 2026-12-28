@@ -2,6 +2,22 @@
 
 Package labels are the delivery rounds; the integration version is in `manifest.json`.
 
+## 0.9.0
+- Test mode for the whole house: no pause after manual operation, ends after 60 minutes, then every cover
+  returns to its plan.
+- Status: day bars for today and tomorrow instead of the list of drives.
+- Fix: protection plans and the contact lockout also drive after operation by hand.
+- Fix: a manual pause always ends: with “no action” at the next window start or end, without time windows
+  after the pause duration. After a fixed pause the cover returns to its plan.
+- Fix: limits of protection plans also act while paused and during “no action”.
+- Fix: switching the house or a cover off also cancels staggered drives.
+- Fix after a restart: wait for missing sensors, remember sun protection and absence, send pending drives.
+- Fix: a window that the sun turns upside down (06:00 until sunrise at 04:50) is skipped that day.
+- Fix: a person in another zone counts as away.
+- Fix: an unfinished condition without a sensor no longer blocks saving; panel errors are readable.
+- Repeated “change too small” entries are collapsed; shorter texts for the sensor failure choice.
+- Publication: Marketplace installation in the README, hassfest and HACS checks, manifest sorted.
+
 ## 0.8.0
 - Door/window contact per cover (lockout protection), stronger than every plan.
 - Protection plans: choose what happens when a sensor fails; repair notice for every failed sensor or contact.

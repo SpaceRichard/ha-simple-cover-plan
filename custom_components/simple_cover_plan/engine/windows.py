@@ -17,6 +17,13 @@ def row_for(rows: Mapping[DayType, TimeRow], day: date, ctx: Context) -> TimeRow
     return None
 
 
+def _inverted(row: TimeRow, start: datetime, end: datetime) -> bool:
+    """A sun time moved the end before the start within the same half of the day (06:00 until a
+    sunrise at 04:50). That is an empty window for this day, not an overnight one."""
+    uses_sun = row.start.sun_event is not None or (row.end is not None and row.end.sun_event is not None)
+    return uses_sun and (start.hour < 12) == (end.hour < 12)
+
+
 def window_starting(
     rows: Mapping[DayType, TimeRow], ctx: Context, start_date: date, key: str = ""
 ) -> tuple[datetime, datetime | None] | None:
@@ -35,6 +42,8 @@ def window_starting(
     if start is None:
         return None
     end = row.end.resolve(start_date, ctx.sun, tz, f"{key}:end") if row.end else None
+    if end is not None and end <= start and _inverted(row, start, end):
+        return None
     if end is None or end <= start:
         end_date = start_date + timedelta(days=1)
         end_row = row_for(rows, end_date, ctx)

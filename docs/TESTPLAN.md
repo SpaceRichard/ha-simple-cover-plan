@@ -21,6 +21,11 @@ Zum Start zwei bis drei Rollläden und ein Zeitplan am Haus.
 - [ ] „Bis: Keine Aktion“ (Wochenende): morgens öffnet nichts, abends schließt er wieder
 - [ ] Schulferien laden, Tabelle erscheint
 - [ ] Neustart von Home Assistant: keine unerwartete Fahrt, Pausen bleiben
+- [ ] Testmodus: Taster ohne Pause; Tür auf/zu fährt; endet nach 60 Minuten, alle zurück auf Plan
+- [ ] Schutzplan und Tür fahren auch nach Taster-Bedienung
+- [ ] Pause endet bei „Keine Aktion“ und bei Rollläden ohne Zeitfenster
+- [ ] Tagesbalken: Zeiten stimmen, Heute/Morgen, Antippen zeigt Zeiten (Handy)
+- [ ] Neustart bei aktivem Sturm- oder Sonnenschutz: keine Fahrt
 
 Bei Fehlern melden: Reiter, Schritte, Meldung; bei Fahrverhalten die Attribute `chain` und `reason`
 des Sensors „Entscheidung“ oder den Diagnose-Download der Integration.

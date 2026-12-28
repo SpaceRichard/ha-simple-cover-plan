@@ -71,15 +71,13 @@ def condition_to_dict(condition: Condition) -> dict[str, Any]:
 
 
 def condition_from_dict(data: dict[str, Any]) -> Condition:
-    if not data.get("sensor"):
-        raise ValueError("A condition needs a sensor")
     value = data.get("value", 0)
     if isinstance(value, str):
         try:
             value = float(value) if "." in value else int(value)
         except ValueError:
             pass
-    return Condition(sensor=str(data["sensor"]), op=data.get("op", ">="), value=value)
+    return Condition(sensor=str(data.get("sensor") or ""), op=data.get("op", ">="), value=value)
 
 
 def _row_to_dict(row: TimeRow) -> dict[str, Any]:

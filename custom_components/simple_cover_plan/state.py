@@ -57,6 +57,10 @@ class RuntimeState:
     positions: dict[str, float | None] = field(default_factory=dict)  # estimates of timed covers
     moving: set[str] = field(default_factory=set)  # timed covers that are currently running
     contacts: dict[str, bool] = field(default_factory=dict)  # last known state of door/window contacts
+    test_until: datetime | None = None  # test mode: no pause after manual operation until then
+    triggered: dict[str, bool] = field(default_factory=dict)  # debounced plan results, survive restarts
+    absent: bool = False
+    pending: set[str] = field(default_factory=set)  # covers with a delayed drive not yet sent
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -67,6 +71,10 @@ class RuntimeState:
             "positions": self.positions,
             "moving": sorted(self.moving),
             "contacts": self.contacts,
+            "test_until": self.test_until.isoformat() if self.test_until else None,
+            "triggered": self.triggered,
+            "absent": self.absent,
+            "pending": sorted(self.pending),
             "cover_enabled": self.cover_enabled,
             "pauses": {key: pause.to_dict() for key, pause in self.pauses.items()},
             "last_targets": self.last_targets,
@@ -88,6 +96,10 @@ class RuntimeState:
             positions=dict(data.get("positions", {})),
             moving=set(data.get("moving", [])),
             contacts=dict(data.get("contacts", {})),
+            test_until=datetime.fromisoformat(data["test_until"]) if data.get("test_until") else None,
+            triggered=dict(data.get("triggered", {})),
+            absent=bool(data.get("absent", False)),
+            pending=set(data.get("pending", [])),
             cover_enabled=dict(data.get("cover_enabled", {})),
             pauses={key: Pause.from_dict(value) for key, value in data.get("pauses", {}).items()},
             last_targets={key: (None if value is None else int(value)) for key, value in data.get("last_targets", {}).items()},

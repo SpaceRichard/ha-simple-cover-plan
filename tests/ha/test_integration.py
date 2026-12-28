@@ -394,8 +394,22 @@ async def test_websocket_sun_timeline_and_sensor_issue(
     await client.send_json({"id": 1, "type": "simple_cover_plan/sun"})
     sun = (await client.receive_json())["result"]
     assert len(sun["path"]) == 145 and set(sun["covers"]) == {"c1", "c2"}
-    await client.send_json({"id": 2, "type": "simple_cover_plan/timeline"})
+    await client.send_json({"id": 2, "type": "simple_cover_plan/day_plan"})
     assert (await client.receive_json())["success"]
     freezer.tick(timedelta(minutes=31))
     await mock_entry.runtime_data.async_refresh()
     assert ir.async_get(hass).async_get_issue(DOMAIN, "sensor_failed_binary_sensor.door")
+
+
+async def test_websocket_test_mode(hass: HomeAssistant, hass_ws_client, mock_entry, stored_model) -> None:
+    client = await hass_ws_client(hass)
+    set_cover(hass, "cover.example_1", 100)
+    set_cover(hass, "cover.example_2", 100)
+    assert await hass.config_entries.async_setup(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    await client.send_json({"id": 1, "type": "simple_cover_plan/test/set", "enabled": True})
+    assert (await client.receive_json())["success"]
+    await client.send_json({"id": 2, "type": "simple_cover_plan/status"})
+    assert (await client.receive_json())["result"]["test_until"]
+    await client.send_json({"id": 3, "type": "simple_cover_plan/test/set", "enabled": False})
+    assert (await client.receive_json())["success"]

@@ -1,6 +1,6 @@
-# SimpleCoverPlan – Konzept (kompakt, Stand 0.8.0)
+# SimpleCoverPlan – Konzept (kompakt, Stand 0.9.0)
 
-Kompakte Fassung des Konzeptdokuments, passend zum Code 0.7.0.
+Kompakte Fassung des Konzeptdokuments, passend zum Code 0.9.0.
 
 ## Leitsatz
 **Simple.** Funktionen dürfen dazukommen, die Lösung darf funktionaler werden, nie komplexer.
@@ -49,7 +49,18 @@ Fehlt einem Plan die Zeile, gilt die nächste zutreffende. Ein Feiertag zählt a
 
 ## Fahren und Pause
 - Beim ersten Sehen fährt nichts. Gefahren wird nur bei geändertem Soll.
-- Manuelle Fahrt: Pause bis zum nächsten Planwechsel oder für eine Dauer.
+- Manuelle Fahrt: Pause bis zum nächsten Planwechsel oder für eine Dauer; danach zurück auf die Planposition.
+- Jede solche Pause endet: bei „Keine Aktion“ am nächsten Start/Ende eines Zeitfensters, ohne
+  Zeitfenster nach der eingestellten Pausendauer.
+- Nach Handbedienung fahren Schutzplan und Kontakt auch dann, wenn ihr Soll unverändert ist.
+- Begrenzungen von Schutzplänen gelten auch während Pause (bei „durchbricht die Pause“) und „Keine Aktion“.
+- Automatik aus verwirft auch gestaffelte, noch nicht gesendete Fahrten.
+- **Testmodus** (Haus): Handbedienung pausiert nicht, endet nach 60 Minuten, dann fahren alle auf den Plan.
+  Tür auf fährt hoch, Tür zu holt den Plan nach. Die Sperre durch Schutzpläne bleibt.
+- **Neustart:** fehlende Sensoren halten 5 Minuten den alten Stand; Sonnenschutz, Abwesenheit und offene
+  Fahrten werden gemerkt.
+- Zeitfenster, die durch die Sonne ins Leere laufen (6:00 bis Sonnenaufgang 4:50), entfallen an dem Tag.
+- Anwesenheit: eine Person in einer anderen Zone gilt als abwesend.
 - Manuell aus dem Panel (Status je Rollladen und Gruppe mit Fahrabstand, Rollläden unten): danach immer
   Pause bis Planwechsel; „Aus“ bleibt „Aus“. Aktiver Schutzplan (auch Begrenzung) sperrt das Fahren,
   Stopp geht immer. Bei ausgeschalteter Automatik keine Sperre.
@@ -61,15 +72,15 @@ Fehlt einem Plan die Zeile, gilt die nächste zutreffende. Ein Feiertag zählt a
 ## Aussperrschutz, Sensorausfall, Übersicht (0.8.0)
 - Kontakt je Rollladen mit Mindestposition (Standard 100 %). Offen: nie tiefer, auch nicht durch Schutzpläne;
   ein tieferer Rollladen fährt hoch, laufende und geplante Zu-Fahrten werden abgebrochen. Nachholen nach dem
-  Schließen. Nicht verfügbar: letzter bekannter Zustand. Aus/Pause/Stehenlassen bleiben unberührt, ebenso
+  Schließen. Nicht verfügbar: letzter bekannter Zustand. Aus und Stehenlassen bleiben unberührt; in einer Pause fährt er nur beim Öffnen hoch (0.9.0). Ebenso
   Wandtaster. Manuell aus dem Panel nicht unter die Mindestposition.
 - Sensorausfall (30 Min) je Schutzplan: wie ausgelöst (Standard), ignorieren, stehen lassen (sperrt das
   manuelle Fahren nicht). Reparatureintrag für jeden ausgefallenen Sensor oder Kontakt.
-- Status: Sonnenkarte (einmal, Auswahl wird im Browser gemerkt) und Vorschau heute/morgen aus den Zeitfenstern.
+- Status: Sonnenkarte (einmal, Auswahl wird im Browser gemerkt) und Tagesbalken heute/morgen aus den Zeitfenstern (0.9.0).
 
 ## Schulferien (optional)
 `https://schulferien-api.de/api/v2/{Jahr}?states={Land}`, wöchentlich oder manuell. Nur der Datumsteil zählt.
 
 ## Offen
-Velux/Dachfenster (Kommando-Antrieb), vordefinierte Feiertage, „ausgelöst ja/nein“ beim Schutzplan,
-Ziehen statt Pfeiltasten, Test an echten Geräten, hassfest und HACS.
+vordefinierte Feiertage, „ausgelöst ja/nein“ beim Schutzplan,
+Ziehen statt Pfeiltasten, Test an echten Geräten, Aufnahme in den Marketplace-Katalog.

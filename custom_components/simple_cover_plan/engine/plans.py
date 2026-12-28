@@ -74,7 +74,7 @@ def sensor_failed(entity_id: str, ctx: Context) -> bool:
 
 
 def conditions_met(conditions: tuple[Condition, ...], combine: str, ctx: Context, fail_safe: bool) -> bool:
-    results = [condition_met(c, ctx, fail_safe) for c in conditions]
+    results = [condition_met(c, ctx, fail_safe) for c in conditions if c.sensor]  # skip unfinished ones
     if not results:
         return False
     return all(results) if combine == "all" else any(results)

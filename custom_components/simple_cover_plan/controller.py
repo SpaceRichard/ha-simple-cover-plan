@@ -14,11 +14,12 @@ from typing import Any
 
 from .engine import Context, DateRule, DayTypeResolver, Debouncer, Decision, DecisionKind, check_position, resolve
 from .engine import schedule_drives, should_drive
-from .engine.models import TARGET_COVER, TARGET_GROUP, DayType, Model, ProtectionPlan, SunPlan, Target
+from .engine.resolve import apply_limits
+from .engine.models import TARGET_COVER, TARGET_GROUP, DayType, Model, ProtectionPlan, SpecialPlan, SunPlan, Target
 from .engine.pause import Pause
 from .engine.plans import SENSOR_FAILURE_GRACE, evaluate_plan, protection_active, sun_conditions_met
 from .engine.preview import next_window, plan_window
-from .engine.windows import open_until
+from .engine.windows import open_until, row_for
 from .engine.inheritance import effective_plans
 from .host import CoverInfo, Host
 from .state import ABSENT_STATES, PAUSE_DURATION, PRESENT_STATES, RuntimeState, Settings
@@ -31,6 +32,8 @@ SETTLE_TIME = timedelta(minutes=2)
 CHECK_RETRY_S = 30
 CHECK_MAX_WAIT_S = 180
 REPEATED_FAILURES = 3
+TEST_MODE_DURATION = timedelta(minutes=60)
+STARTUP_GRACE = timedelta(minutes=5)  # sensors may not be there yet: keep what applied before
 HISTORY_SIZE = 10
 DEBUG_LOG_SIZE = 1000
 # Timed covers: above / below these targets drive fully (with a margin), which resets the estimate.
@@ -97,6 +100,13 @@ class Controller:
         self._settling: dict[str, tuple[int, datetime]] = {}  # own target just reached, until when
         self._motion: dict[str, _Motion] = {}  # running timed covers
         self._ended: dict[str, tuple[int, datetime]] = {}  # direction and time a timed move ended
+        self._started: datetime | None = None  # first evaluation
+        self._contact_seen: dict[str, bool] = dict(state.contacts)
+        self._limits_seen: dict[str, object] = {}
+        # Delayed drives that a restart swallowed have to be sent again.
+        for cover_id in state.pending:
+            state.last_targets[cover_id] = None
+        state.pending.clear()
 
     # ------------------------------------------------------------------ evaluation
 
@@ -104,7 +114,7 @@ class Controller:
         ids: set[str] = set()
         for plan in self.model.plans.values():
             if isinstance(plan, (ProtectionPlan, SunPlan)):
-                ids.update(condition.sensor for condition in plan.conditions)
+                ids.update(condition.sensor for condition in plan.conditions if condition.sensor)
         return ids
 
     def _contact_ids(self) -> set[str]:
@@ -117,7 +127,8 @@ class Controller:
         for plan in self.model.plans.values():
             if isinstance(plan, (ProtectionPlan, SunPlan)):
                 for condition in plan.conditions:
-                    used.setdefault(condition.sensor, []).append(plan.name)
+                    if condition.sensor:
+                        used.setdefault(condition.sensor, []).append(plan.name)
         for cover in self.model.covers.values():
             if cover.contact:
                 used.setdefault(cover.contact, []).append(cover.name or cover.entity)
@@ -137,14 +148,42 @@ class Controller:
             self.state.contacts[cover_id] = value in CONTACT_OPEN_STATES
         return self.state.contacts.get(cover_id, False)
 
-    def _apply_contact(self, cover_id: str, decision: Decision) -> Decision:
-        """Lockout protection: stronger than every plan."""
+    def _contact_opened(self, cover_id: str) -> bool:
+        """True once when the door or window has just been opened."""
+        is_open = self.contact_open(cover_id)
+        before = self._contact_seen.get(cover_id, False)
+        self._contact_seen[cover_id] = is_open
+        return is_open and not before
+
+    def _apply_limits(self, cover_id: str, decision: Decision) -> Decision:
+        """Limits of protection plans also count while paused or while "no action" leaves the cover."""
+        if decision.kind not in (DecisionKind.PAUSED, DecisionKind.KEEP):
+            self._limits_seen.pop(cover_id, None)
+            return decision
+        limits = decision.limits
+        if limits.min_position is None and limits.max_position is None:
+            self._limits_seen.pop(cover_id, None)
+            return decision
+        fresh = self._limits_seen.get(cover_id) != limits
+        self._limits_seen[cover_id] = limits
+        info = self.cover_info(cover_id)
+        if info is None or info.position is None:
+            return decision
+        target = round(apply_limits(info.position, limits))
+        if target == round(info.position):
+            return decision
+        if fresh:
+            self.state.last_targets[cover_id] = None
+        return replace(decision, kind=DecisionKind.POSITION, position=target, immediate=True)
+
+    def _apply_contact(self, cover_id: str, decision: Decision, opened: bool = False) -> Decision:
+        """Lockout protection: stronger than every plan. While paused it acts when the door opens."""
         if not self.contact_open(cover_id):
             return decision
         lowest = self.model.covers[cover_id].contact_position
         if decision.kind is DecisionKind.POSITION and decision.position is not None and decision.position < lowest:
             return replace(decision, position=lowest, immediate=True)
-        if decision.kind is DecisionKind.KEEP:
+        if decision.kind is DecisionKind.KEEP or (opened and decision.kind is DecisionKind.PAUSED):
             info = self.cover_info(cover_id)
             if info is not None and info.position is not None and info.position < lowest:
                 return replace(decision, kind=DecisionKind.POSITION, position=lowest, immediate=True)
@@ -175,14 +214,16 @@ class Controller:
             return False
         state = self.host.sensor_state(entity)
         previous = self._away_debouncer
-        raw = previous.state if previous else False
+        raw = previous.state if previous else self.state.absent
         if state in ABSENT_STATES:
             raw = True
         elif state in PRESENT_STATES:
             raw = False
+        elif state is not None and entity.startswith(("person.", "device_tracker.")):
+            raw = True  # any other state is the name of a zone
         delay = timedelta(minutes=self.settings.away_delay_min)
         if previous is None or previous.on_delay != delay:
-            self._away_debouncer = Debouncer(on_delay=delay, initial=previous.state if previous else False)
+            self._away_debouncer = Debouncer(on_delay=delay, initial=previous.state if previous else self.state.absent)
         assert self._away_debouncer is not None
         return self._away_debouncer.update(now, raw)
 
@@ -199,14 +240,17 @@ class Controller:
         triggered: dict[str, bool] = {}
         for plan in self.model.plans.values():
             if isinstance(plan, SunPlan):
-                raw = sun_conditions_met(plan, raw_ctx)
+                raw = self._after_restart(plan, now, sun_conditions_met(plan, raw_ctx), sensors)
                 params = (plan.on_delay_min, plan.hold_min)
                 triggered[plan.id] = self._debounce(plan.id, params, now, raw)
             elif isinstance(plan, ProtectionPlan):
-                raw = protection_active(plan, raw_ctx)
+                raw = self._after_restart(plan, now, protection_active(plan, raw_ctx), sensors)
                 triggered[plan.id] = self._debounce(plan.id, (0, plan.hold_min), now, raw)
         self.sun_released = any(triggered.get(p.id) for p in self.model.plans.values() if isinstance(p, SunPlan))
         self.absent = self._update_absent(now)
+        if triggered != self.state.triggered or self.absent != self.state.absent:
+            self.state.triggered, self.state.absent = dict(triggered), self.absent
+            self.save_state()
         self.day_type = day_types.day_type(now.date(), self.absent)
         return replace(
             raw_ctx,
@@ -216,10 +260,17 @@ class Controller:
             pauses=self.state.pauses,
         )
 
+    def _after_restart(self, plan, now: datetime, raw: bool, sensors: dict) -> bool:
+        """Shortly after a start, a missing sensor keeps the result from before the restart."""
+        if raw or self._started is None or now - self._started >= STARTUP_GRACE:
+            return raw
+        missing = any(c.sensor and sensors.get(c.sensor) is None for c in plan.conditions)
+        return missing and self.state.triggered.get(plan.id, False)
+
     def _debounce(self, plan_id: str, params: tuple[int, int], now: datetime, raw: bool) -> bool:
         known = self._debouncers.get(plan_id)
         if known is None or known[0] != params:
-            initial = known[1].state if known else False
+            initial = known[1].state if known else self.state.triggered.get(plan_id, False)
             debouncer = Debouncer(timedelta(minutes=params[0]), timedelta(minutes=params[1]), initial)
             self._debouncers[plan_id] = (params, debouncer)
         return self._debouncers[plan_id][1].update(now, raw)
@@ -242,6 +293,11 @@ class Controller:
 
     async def async_evaluate(self) -> dict[str, Decision]:
         now = self.host.now()
+        if self._started is None:
+            self._started = now
+        if self.state.test_until is not None and now >= self.state.test_until:
+            self._end_test_mode()
+        self._bound_pauses(now)
         ctx = self._build_context(now)
         self._ctx = ctx
         decisions: dict[str, Decision] = {}
@@ -251,8 +307,14 @@ class Controller:
             decision = resolve(effective, self.model, ctx)
             if decision.pause_expired:
                 self.state.pauses.pop(cover.id, None)
+                self.state.last_targets[cover.id] = None  # back to the plan position
                 changed = True
-            decisions[cover.id] = self._apply_contact(cover.id, decision)
+            decision = self._apply_limits(cover.id, decision)
+            opened = self._contact_opened(cover.id)
+            decision = self._apply_contact(cover.id, decision, opened)
+            if opened and decision.kind is DecisionKind.POSITION and cover.id in self.state.last_targets:
+                self.state.last_targets[cover.id] = None  # drive up even if the target did not change
+            decisions[cover.id] = decision
         self.decisions = decisions
         await self._drive(decisions)
         if changed:
@@ -289,7 +351,10 @@ class Controller:
     def _log(self, cover_id: str, event: str, **data: Any) -> None:
         self.trace(event, cover_id, **data)
         entries = self.state.history.setdefault(cover_id, [])
-        entries.append({"at": self.host.now().isoformat(), "event": event, **data})
+        entry = {"at": self.host.now().isoformat(), "event": event, **data}
+        if event == "small_change" and entries and entries[-1]["event"] == event:
+            entry["count"] = entries.pop().get("count", 1) + 1
+        entries.append(entry)
         del entries[:-HISTORY_SIZE]
 
     def _new_decision(self, cover_id: str, decision: Decision) -> bool:
@@ -348,48 +413,142 @@ class Controller:
                 }
         return None
 
-    def timeline(self) -> list[dict[str, Any]]:
-        """All changes that follow from the time windows, from now until the end of tomorrow."""
-        result: list[dict[str, Any]] = []
-        if not self.state.house_enabled:
-            return result
+    def day_plan(self) -> dict[str, Any]:
+        """The day bars: what the time windows do with every cover today and tomorrow.
+
+        Per cover and day a list of ``[from, to, position, start_varies, end_varies]`` in minutes of
+        the day. Open stretches are left out. ``position`` None: "no action", closed until by hand.
+        "Varies" marks times that follow the sun or chance.
+        """
         base = self._preview_context()
         unpredictable = {p.id: False for p in self.model.plans.values() if isinstance(p, (SunPlan, ProtectionPlan))}
         base = replace(base, triggered=unpredictable)
-        today = base.now.date()
-        limit = datetime.combine(today + timedelta(days=2), time(0), tzinfo=base.now.tzinfo)
+        now = base.now
+        today = now.date()
 
-        def key(decision: Decision) -> tuple:
-            return (decision.kind, decision.position, decision.plan_id)
+        def midnight(offset: int) -> datetime:
+            return datetime.combine(today + timedelta(days=offset), time(0), tzinfo=now.tzinfo)
 
+        def minute(moment: datetime, day_start: datetime) -> int:
+            if moment.date() > day_start.date():
+                return 24 * 60
+            return moment.hour * 60 + moment.minute
+
+        covers: dict[str, list] = {}
         for cover in self.model.covers.values():
-            if not cover.enabled or not self.state.cover_enabled.get(cover.id, True):
+            if not self.state.house_enabled or not cover.enabled or not self.state.cover_enabled.get(cover.id, True):
                 continue
             plans, _ = effective_plans(cover, self.model)
-            moments: set[datetime] = set()
+            moments = {midnight(offset) for offset in range(-2, 3)}
+            varies: set[datetime] = set()
             for effective in plans:
-                stage = getattr(effective.plan, "stage", None)
-                for offset in (-1, 0, 1):
-                    window = plan_window(effective.plan, base, today + timedelta(days=offset))
+                plan = effective.plan
+                stage = getattr(plan, "stage", None)
+                for offset in range(-3, 2):
+                    window = plan_window(plan, base, today + timedelta(days=offset))
                     if window is None:
                         continue
-                    moments.update((window[0], window[1] or open_until(window[0])))
-                    if stage is not None and window[1] is not None:
-                        moments.add(stage.until(window[1]))
-            current = key(resolve(cover, self.model, base))
-            for moment in sorted(m for m in moments if base.now < m < limit):
-                decision = resolve(cover, self.model, replace(base, now=moment))
-                if decision.kind is not DecisionKind.KEEP and key(decision) != current:
-                    result.append(
-                        {
-                            "at": moment.isoformat(),
-                            "cover_id": cover.id,
-                            "position": decision.position,
-                            "plan_name": decision.plan_name,
-                        }
-                    )
-                current = key(decision)
-        return sorted(result, key=lambda item: item["at"])
+                    start, end = window
+                    moments.update((start, end or open_until(start)))
+                    if _varies(plan, base, start.date(), "start"):
+                        varies.add(start)
+                    if end is not None:
+                        if _varies(plan, base, end.date(), "end"):
+                            varies.add(end)
+                        if stage is not None:
+                            moments.add(stage.until(end))
+            ordered = sorted(m for m in moments if midnight(-2) <= m <= midnight(2))
+            days: list[list] = [[], []]
+            held = 100  # the position a "no action" stretch keeps
+            for start, end in zip(ordered, ordered[1:], strict=False):
+                decision = resolve(cover, self.model, replace(base, now=start))
+                if decision.kind is DecisionKind.KEEP:
+                    position = None if held < 100 else 100
+                else:
+                    position = held = decision.position if decision.position is not None else held
+                if position == 100:
+                    continue
+                for offset in (0, 1):
+                    day_start = midnight(offset)
+                    if not day_start <= start < midnight(offset + 1):
+                        continue
+                    part = [minute(start, day_start), minute(end, day_start), position, start in varies, end in varies]
+                    last = days[offset][-1] if days[offset] else None
+                    if last and last[1] == part[0] and last[2] == position:
+                        last[1], last[4] = part[1], part[4]
+                    else:
+                        days[offset].append(part)
+            covers[cover.id] = days
+        return {"now": now.hour * 60 + now.minute, "covers": covers}
+
+    # --------------------------------------------------------------------- pauses
+
+    def _boundaries(self, cover, ctx: Context) -> tuple[list[datetime], bool]:
+        """Starts and ends of the cover's time windows, and whether one of them has no end action."""
+        plans, _ = effective_plans(cover, self.model)
+        moments: list[datetime] = []
+        open_end = False
+        for effective in plans:
+            for offset in range(-1, 15):
+                window = plan_window(effective.plan, ctx, ctx.now.date() + timedelta(days=offset))
+                if window is None:
+                    continue
+                open_end = open_end or window[1] is None
+                moments.extend(m for m in window if m is not None and m > ctx.now)
+        return sorted(moments), open_end
+
+    def _bound_pauses(self, now: datetime) -> None:
+        """A pause "until plan change" can last forever when the plan never changes. Then it ends at
+        the next window start or end ("no action"), or after the pause duration (no time windows)."""
+        for cover_id, pause in list(self.state.pauses.items()):
+            cover = self.model.covers.get(cover_id)
+            if cover is None or not pause.until_plan_change or pause.until is not None:
+                continue
+            ctx = replace(self._preview_context(), now=pause.started.astimezone(now.tzinfo))
+            moments, open_end = self._boundaries(cover, ctx)
+            if not moments:
+                until = pause.started + timedelta(minutes=self.settings.pause_minutes)
+            elif open_end:
+                until = moments[0]
+            else:
+                continue
+            self.state.pauses[cover_id] = replace(pause, until=until)
+            self.save_state()
+
+    # ------------------------------------------------------------------ test mode
+
+    @property
+    def testing(self) -> bool:
+        return self.state.test_until is not None and self.host.now() < self.state.test_until
+
+    def set_test_mode(self, enabled: bool) -> None:
+        """Test mode: manual operation does not pause. It ends by itself after an hour."""
+        if not enabled:
+            if self.state.test_until is not None:
+                self._end_test_mode()
+        else:
+            if not self.testing:
+                # Lift pauses without moving anything. "Off until revoked" stays.
+                ctx = self._build_context(self.host.now())
+                for cover_id, pause in list(self.state.pauses.items()):
+                    cover = self.model.covers.get(cover_id)
+                    if cover is None or (pause.until is None and not pause.until_plan_change):
+                        continue
+                    del self.state.pauses[cover_id]
+                    plain = resolve(cover, self.model, replace(ctx, pauses={}))
+                    self.state.last_targets[cover_id] = plain.position
+            self.state.test_until = self.host.now() + TEST_MODE_DURATION
+            self.trace("test_mode_on", until=self.state.test_until.isoformat())
+        self.save_state()
+        self.request_refresh()
+
+    def _end_test_mode(self) -> None:
+        """Afterwards every cover returns to its plan position."""
+        self.state.test_until = None
+        for cover_id in self.state.last_targets:
+            self.state.last_targets[cover_id] = None
+        self.trace("test_mode_off")
+        self.save_state()
 
     # ---------------------------------------------------------------- timed covers
 
@@ -525,12 +684,20 @@ class Controller:
         to_drive: dict[str, Decision] = {}
         logged = False
         for cover_id, decision in decisions.items():
+            before = self.state.signatures.get(cover_id, "").split("|")[-1]
             new = self._new_decision(cover_id, decision)
+            starting = (
+                new and before != str(decision.plan_id)
+                and isinstance(self.model.plans.get(decision.plan_id or ""), ProtectionPlan)
+            )  # fmt: skip
             logged = logged or new
             plan = decision.plan_name
             if decision.kind is not DecisionKind.POSITION or decision.position is None:
                 if decision.kind is DecisionKind.HOLD:
                     self._cancel_pending(cover_id)
+                if decision.kind is DecisionKind.OFF and new and cover_id in self._pending:
+                    self._cancel_pending(cover_id)  # switched off: a staggered drive must not follow
+                    self.state.last_targets[cover_id] = None
                 if decision.kind is DecisionKind.KEEP:
                     # No known target: the next plan drives again, even to the same position. Marking
                     # the cover as seen also keeps the first real decision from being silently adopted.
@@ -552,6 +719,8 @@ class Controller:
                 if new:
                     self._log(cover_id, "unavailable", plan=plan, position=target)
                 continue  # cover unavailable: try again on the next evaluation
+            if starting:
+                self.state.last_targets[cover_id] = None  # a protection plan that starts always drives
             last = self.state.last_targets[cover_id]
             # Timed covers drive fully to the ends even if the estimate says "already there".
             reset = cover.drive == "time" and (target > TIMED_FULL_OPEN or target < TIMED_FULL_CLOSE)
@@ -582,6 +751,7 @@ class Controller:
                 await self._issue(cover_id, command.position, reason)
             else:
                 self.trace("drive_scheduled", cover_id, target=command.position, delay_s=round(command.delay_s, 1))
+                self.state.pending.add(cover_id)
                 self._pending[cover_id] = self.host.call_later(
                     command.delay_s, self._delayed(cover_id, command.position, reason)
                 )
@@ -590,7 +760,9 @@ class Controller:
     def _delayed(self, cover_id: str, position: int, reason: str):
         async def run() -> None:
             self._pending.pop(cover_id, None)
+            self.state.pending.discard(cover_id)
             await self._issue(cover_id, position, reason)
+            self.save_state()
 
         return run
 
@@ -613,6 +785,7 @@ class Controller:
 
     def _cancel_pending(self, cover_id: str) -> None:
         cancel = self._pending.pop(cover_id, None)
+        self.state.pending.discard(cover_id)
         if cancel:
             cancel()
 
@@ -720,7 +893,17 @@ class Controller:
 
     def _start_pause(self, cover_id: str) -> None:
         now = self.host.now()
+        if self.testing:
+            self._log(cover_id, "manual")
+            self._drop_drive(cover_id)
+            self.request_refresh()
+            return
         decision = self.decisions.get(cover_id)
+        winner = self.model.plans.get(decision.plan_id) if decision and decision.plan_id else None
+        # During a protection plan the operation by hand stands; otherwise the next plan, protection
+        # or contact has to drive again even if its target is the same as before.
+        if not isinstance(winner, ProtectionPlan):
+            self.state.last_targets[cover_id] = None
         staged = self._staged_plan(decision)
         if staged is not None:
             # By hand during a staged opening: drop the second step until the next window starts.
@@ -742,14 +925,19 @@ class Controller:
     def _set_pause(self, cover_id: str, pause: Pause, manual: bool = False) -> None:
         self._log(cover_id, "manual" if manual else "paused")
         self.state.pauses[cover_id] = pause
+        self._drop_drive(cover_id)
+        self.save_state()
+        self.request_refresh()
+
+    def _drop_drive(self, cover_id: str) -> None:
+        """Forget a running or delayed drive and its position check."""
         self._cancel_pending(cover_id)
         self._expected.pop(cover_id, None)
+        self._settling.pop(cover_id, None)
         self._awaiting_check.pop(cover_id, None)
         cancel = self._checks.pop(cover_id, None)
         if cancel:
             cancel()
-        self.save_state()
-        self.request_refresh()
 
     # --------------------------------------------------------------- public actions
 
@@ -862,13 +1050,14 @@ class Controller:
         self.save_state()
 
     def _pause_for_manual(self, cover_id: str, ctx: Context) -> None:
-        self._cancel_pending(cover_id)
-        self._expected.pop(cover_id, None)
-        self._settling.pop(cover_id, None)
-        self._awaiting_check.pop(cover_id, None)
-        cancel = self._checks.pop(cover_id, None)
-        if cancel:
-            cancel()
+        self._drop_drive(cover_id)
+        if self.testing:
+            # No pause: the cover stays until something changes.
+            if self.state.last_targets.get(cover_id) is None:
+                decision = self.decisions.get(cover_id)
+                if decision is not None and decision.position is not None:
+                    self.state.last_targets[cover_id] = decision.position
+            return
         # No known target any more: resuming or the next plan drives again.
         self.state.last_targets[cover_id] = None
         current = self.state.pauses.get(cover_id)
@@ -1000,6 +1189,7 @@ class Controller:
 
         return {
             "house_enabled": self.state.house_enabled,
+            "test_until": self.state.test_until.isoformat() if self.testing else None,
             "absent": self.absent,
             "day_type": self.day_type.value,
             "sun_released": self.sun_released,
@@ -1026,6 +1216,16 @@ class Controller:
                 for cover_id, decision in self.decisions.items()
             },
         }
+
+
+def _varies(plan, ctx: Context, day: date, side: str) -> bool:
+    """Does this start or end of a window follow the sun or chance?"""
+    if isinstance(plan, SpecialPlan):
+        row = plan.row
+    else:
+        row = row_for(plan.rows, day, ctx)
+    spec = None if row is None else getattr(row, side)
+    return spec is not None and (spec.sun_event is not None or spec.random_min > 0)
 
 
 def check_tolerance() -> int:

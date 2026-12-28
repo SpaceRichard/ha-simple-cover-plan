@@ -99,7 +99,7 @@ def _core(cover: Cover, plans: list[EffectivePlan], ctx: Context, paused: bool) 
         if outcome.kind == "keep":
             return Decision(
                 DecisionKind.KEEP, None, plan.id, plan.name, effective.priority,
-                effective.target, chain=tuple(chain) + rest, reason="plan_keep",
+                effective.target, limits=merge_limits(limit_outcomes), chain=tuple(chain) + rest, reason="plan_keep",
             )  # fmt: skip
         if outcome.kind == "hold":
             return Decision(
@@ -113,7 +113,9 @@ def _core(cover: Cover, plans: list[EffectivePlan], ctx: Context, paused: bool) 
             effective.priority, effective.target, immediate, limits, tuple(chain) + rest, reason="plan",
         )  # fmt: skip
     if paused:
-        return Decision(DecisionKind.PAUSED, chain=tuple(chain), reason="paused")
+        return Decision(
+            DecisionKind.PAUSED, limits=merge_limits(limit_outcomes), chain=tuple(chain), reason="paused"
+        )
     limits = merge_limits(limit_outcomes)
     return Decision(
         DecisionKind.POSITION, apply_limits(DEFAULT_POSITION, limits), limits=limits,

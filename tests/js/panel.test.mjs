@@ -1003,7 +1003,7 @@ test("load errors are retried by button and reported to the debug log", async ()
   assert.match($(panel, "main").textContent, /Upper floor/);
   const report = env.calls.ws.find((m) => m.type.endsWith("/panel_error"));
   assert.equal(report.errors[0].where, "load");
-  assert.equal(report.errors[0].version, "0.8.0");
+  assert.equal(report.errors[0].version, "0.9.0");
   assert.equal(localStorage.getItem("simple_cover_plan_errors"), "[]");
   panel.remove();
 });
@@ -1014,7 +1014,7 @@ test("status shows the sun card with selectable windows and the day preview", as
   const original = env.hass.callWS;
   env.hass.callWS = async (msg) => {
     if (msg.type.endsWith("/sun")) return { path: [[0, 0, -40], [480, 128, 0], [720, 180, 16], [960, 232, 0]], covers: { c1: { bearing: 180, range: 75, windows: [[500, 900]] } } };
-    if (msg.type.endsWith("/timeline")) return [{ at: "2026-03-11T19:00:00+01:00", cover_id: "c1", position: 0, plan_name: "Night" }];
+    if (msg.type.endsWith("/day_plan")) return { now: 600, covers: { c1: [[[1140, 1440, 0, false, false]], []] } };
     return original(msg);
   };
   await tick(20);
@@ -1027,7 +1027,39 @@ test("status shows the sun card with selectable windows and the day preview", as
   details.open = true;
   details.dispatchEvent(new dom.window.Event("toggle"));
   await tick(20);
-  assert.match($(panel, 'details[data-open="timeline"]').textContent, /19:00 · 0 % Night.*Example 1/s);
+  assert.match($(panel, 'details[data-open="timeline"]').textContent, /Example 1/s);
   assert.equal($(panel, "h1").textContent.trim(), "SimpleCoverPlan");
   assert.equal($(panel, "h1 b").textContent, "CoverPlan");
+});
+
+test("day bars show one row per cover, switch days and toggle the test mode", async () => {
+  localStorage.clear();
+  const env = setup();
+  const original = env.hass.callWS;
+  const sent = [];
+  env.hass.callWS = async (msg) => {
+    sent.push(msg);
+    if (msg.type.endsWith("/day_plan")) return { now: 600, covers: { c1: [[[0, 420, 0, false, true], [1140, 1440, null, false, false]], [[720, 780, 40, true, false]]] } };
+    if (msg.type.endsWith("/sun")) return null;
+    if (msg.type.endsWith("/test/set")) throw { error: { code: "boom" } };
+    return original(msg);
+  };
+  await tick(20);
+  const { panel } = env;
+  const details = $(panel, 'details[data-open="timeline"]');
+  details.open = true;
+  details.dispatchEvent(new dom.window.Event("toggle"));
+  await tick(20);
+  assert.equal(panel.shadowRoot.querySelectorAll("button.bar-row").length, 1);
+  assert.ok($(panel, "button.bar-row .seg.ve") && $(panel, "button.bar-row .seg.hand") && $(panel, "button.bar-row .nowline"));
+  click(panel, "bar-pick", { id: "c1" });
+  assert.match($(panel, 'details[data-open="timeline"]').textContent, /00:00–07:00 0 %/);
+  click(panel, "bar-day", { day: "1" });
+  assert.ok($(panel, "button.bar-row .seg.part") && !$(panel, "button.bar-row .nowline"));
+  click(panel, "test-toggle");
+  await tick(20);
+  assert.ok(sent.some((m) => m.type.endsWith("/test/set") && m.enabled === true));
+  assert.match($(panel, "main").parentNode.textContent, /boom/);
+  assert.doesNotMatch($(panel, "main").parentNode.textContent, /object Object/);
+  panel.remove();
 });

@@ -35,7 +35,7 @@ Alle Bilder zeigen Beispieldaten.
 
 **Sonne und Vorschau**
 
-![Sonnenkarte und Fahrten für heute und morgen](docs/images/sun_de.png)
+![Sonnenkarte und Tagesbalken für heute und morgen](docs/images/sun_de.png)
 
 **Prioritäten: Schutzpläne fürs Haus, Zeitplan und Sonnenschutz je Gruppe**
 
@@ -64,30 +64,42 @@ Alle Bilder zeigen Beispieldaten.
   Position, Sperre oder Begrenzung.
 - **Tagestypen:** Werktag, Wochenende, Feiertag, Ferien, Abwesend, Sondertag. Schulferien optional.
 - **Manuelle Bedienung** wird erkannt und pausiert die Automatik für diesen Rollladen.
+- **Testmodus:** eine Stunde lang ohne Pause, zum Prüfen von Fahrten und Türkontakten.
 - **Tür-/Fensterkontakt** je Rollladen als Aussperrschutz, stärker als jeder Plan.
 - **Sensorausfall:** je Schutzplan wählbar, immer mit Reparatureintrag in HA.
-- **Sonnenkarte** (Sonnenlauf und Fensterrichtungen) und **Vorschau** für heute und morgen.
+- **Sonnenkarte** (Sonnenlauf und Fensterrichtungen) und **Tagesbalken** für heute und morgen.
 - **Manuell fahren** aus dem Panel, je Rollladen oder Gruppe, mit Stopp. Bei aktivem Schutzplan gesperrt.
 - **Eigenes Panel** (Deutsch/Englisch) mit Status: warum ein Rollladen so steht, was als Nächstes kommt
   und was passiert ist.
 
 ### Voraussetzungen
-- Home Assistant 2026.11.0 oder neuer (die automatisierten Tests laufen mit 2026.2.3)
+- Home Assistant 2026.11.0 oder neuer (automatisierte Tests mit 2026.2.3, Start und Panel mit 2026.12.3 geprüft)
 - Cover-Entities mit **Position**, oder mit Öffnen, Schließen und Stop (dann Zeitsteuerung). Positionen wie in HA: 0 % zu, 100 % offen.
 
 ### Installation
-**Manuell** (derzeit der einzige Weg):
+
+**1. Über den Marketplace-Katalog** – *geplant, noch nicht verfügbar*
+
+SimpleCoverPlan soll später direkt unter *Einstellungen → Marketplace* zu finden sein.
+
+**2. Als eigenes Repository im Marketplace**
+
+Braucht den Marketplace (ab Home Assistant 2026.11 eingebaut, früher HACS) mit verbundenem GitHub-Konto.
+
+1. *Einstellungen → Marketplace* öffnen, im Menü ⋮ *Benutzerdefinierte Repositories* wählen.
+2. Repository `https://github.com/SpaceRichard/ha-simple-cover-plan`, Typ *Integration*.
+3. **SimpleCoverPlan** herunterladen und Home Assistant neu starten.
+
+**3. Manuell**
 
 1. Repository herunterladen: [github.com/SpaceRichard/ha-simple-cover-plan](https://github.com/SpaceRichard/ha-simple-cover-plan) → *Code → Download ZIP*.
 2. Den Ordner `custom_components/simple_cover_plan` nach `config/custom_components/` kopieren.
 3. Home Assistant neu starten.
-4. *Einstellungen → Geräte & Dienste → Integration hinzufügen → SimpleCoverPlan*.
 
-Das Panel **Cover Plan** erscheint in der Seitenleiste (nur für Administratoren).
+**Danach:** *Einstellungen → Geräte & Dienste → Integration hinzufügen → SimpleCoverPlan*. Das Panel
+**Cover Plan** erscheint in der Seitenleiste (nur für Administratoren).
 
-**Update:** Ordner ersetzen, neu starten, Browser hart neu laden.
-
-**Marketplace:** *folgt (Platzhalter)*
+**Update:** im Marketplace aktualisieren bzw. den Ordner ersetzen, neu starten, Browser hart neu laden.
 
 ### Erste Schritte
 1. **Einstellungen:** Wochenende, Feiertage, bei Bedarf Anwesenheit und Schulferien.
@@ -187,30 +199,43 @@ All pictures show sample data.
   with a position, a hold or a limit.
 - **Day types:** workday, weekend, public holiday, school holidays, away, special day.
 - **Manual operation** is detected and pauses the automation for that cover.
+- **Test mode:** one hour without pauses, to check drives and door contacts.
 - **Door/window contact** per cover as lockout protection, stronger than every plan.
 - **Failed sensors:** selectable per protection plan, always with a repair notice in HA.
-- **Sun card** (sun path and window directions) and a **preview** of today and tomorrow.
+- **Sun card** (sun path and window directions) and **day bars** for today and tomorrow.
 - **Drive by hand** from the panel, per cover or group, with stop. Locked while a protection plan is active.
 - **Own panel** (English/German) with a status view: why a cover is where it is, what comes next and
   what happened.
 
 ### Requirements
-- Home Assistant 2026.11.0 or newer (the automated tests run on 2026.2.3)
+- Home Assistant 2026.11.0 or newer (automated tests on 2026.2.3, setup and panel checked on 2026.12.3)
 - Cover entities with a **position**, or with open, close and stop (then control by time). Positions as in HA: 0 % closed, 100 % open.
 
 ### Installation
-**Manual** (currently the only way):
+
+**1. From the Marketplace catalog** – *planned, not available yet*
+
+Later SimpleCoverPlan should be listed directly under *Settings → Marketplace*.
+
+**2. As a custom repository in the Marketplace**
+
+Needs the Marketplace (built into Home Assistant since 2026.11, formerly HACS) with a connected GitHub
+account.
+
+1. Open *Settings → Marketplace* and choose *Custom repositories* in the ⋮ menu.
+2. Repository `https://github.com/SpaceRichard/ha-simple-cover-plan`, type *Integration*.
+3. Download **SimpleCoverPlan** and restart Home Assistant.
+
+**3. Manual**
 
 1. Download the repository: [github.com/SpaceRichard/ha-simple-cover-plan](https://github.com/SpaceRichard/ha-simple-cover-plan) → *Code → Download ZIP*.
 2. Copy the folder `custom_components/simple_cover_plan` to `config/custom_components/`.
 3. Restart Home Assistant.
-4. *Settings → Devices & services → Add integration → SimpleCoverPlan*.
 
-The **Cover Plan** panel appears in the sidebar (administrators only).
+**Then:** *Settings → Devices & services → Add integration → SimpleCoverPlan*. The **Cover Plan** panel
+appears in the sidebar (administrators only).
 
-**Update:** replace the folder, restart, hard-reload the browser.
-
-**Marketplace:** *coming later (placeholder)*
+**Update:** update in the Marketplace or replace the folder, restart, hard-reload the browser.
 
 ### Getting started
 1. **Settings:** weekend days, public holidays, optionally presence and school holidays.

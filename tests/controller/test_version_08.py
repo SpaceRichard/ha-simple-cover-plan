@@ -107,13 +107,12 @@ async def test_sensor_failure_modes():
     assert held.locking_plan("c1") is None and held.failed_sensors()
 
 
-async def test_timeline_lists_today_and_tomorrow():
+async def test_day_plan_covers_today_and_tomorrow():
     controller, _ = make(plans=[night_plan()])
     await controller.async_evaluate()
-    items = controller.timeline()
-    assert [(i["at"][11:16], i["position"]) for i in items] == [
-        ("19:00", 0), ("07:00", 100), ("19:00", 0),
-    ]
+    today, tomorrow = controller.day_plan()["covers"]["c1"]
+    assert [part[:3] for part in today] == [[0, 420, 0], [1140, 1440, 0]]
+    assert [part[:3] for part in tomorrow] == [[0, 420, 0], [1140, 1440, 0]]
 
 
 def test_view_windows_are_contiguous_ranges():

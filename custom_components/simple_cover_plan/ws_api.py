@@ -37,7 +37,8 @@ def async_setup_ws_api(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_set_house)
     websocket_api.async_register_command(hass, ws_manual)
     websocket_api.async_register_command(hass, ws_panel_error)
-    websocket_api.async_register_command(hass, ws_timeline)
+    websocket_api.async_register_command(hass, ws_day_plan)
+    websocket_api.async_register_command(hass, ws_set_test)
     websocket_api.async_register_command(hass, ws_sun)
 
 
@@ -266,16 +267,16 @@ def ws_panel_error(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     connection.send_result(msg["id"], None)
 
 
-@websocket_api.websocket_command({vol.Required("type"): "simple_cover_plan/timeline"})
+@websocket_api.websocket_command({vol.Required("type"): "simple_cover_plan/day_plan"})
 @websocket_api.require_admin
 @callback
-def ws_timeline(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Planned drives of today and tomorrow."""
+def ws_day_plan(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Day bars: what the time windows do today and tomorrow."""
     coordinator = get_coordinator(hass)
     if coordinator is None:
         connection.send_error(msg["id"], "not_loaded", "SimpleCoverPlan is not loaded")
         return
-    connection.send_result(msg["id"], coordinator.controller.timeline())
+    connection.send_result(msg["id"], coordinator.controller.day_plan())
 
 
 @websocket_api.websocket_command({vol.Required("type"): "simple_cover_plan/sun"})
@@ -306,3 +307,17 @@ def ws_sun(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg:
     }
     path = [[minute, round(azimuth, 1), round(elevation, 1)] for minute, azimuth, elevation in samples]
     connection.send_result(msg["id"], {"path": path, "covers": covers})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "simple_cover_plan/test/set", vol.Required("enabled"): bool})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_set_test(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Test mode for the whole house: manual operation does not pause, for one hour."""
+    coordinator = get_coordinator(hass)
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_loaded", "SimpleCoverPlan is not loaded")
+        return
+    coordinator.controller.set_test_mode(msg["enabled"])
+    await coordinator.async_refresh()
+    connection.send_result(msg["id"], None)

@@ -1,24 +1,49 @@
 // SimpleCoverPlan configuration panel. One web component, no build step, no dependencies.
-import { STATE_NAMES, directionName, translate } from "./i18n.js?v=0.8.0";
-import * as M from "./model.js?v=0.8.0";
-import { skylightSketch, windowSketch } from "./sketches.js?v=0.8.0";
-import { COLORS, compass, dayChart } from "./sun.js?v=0.8.0";
+import { STATE_NAMES, directionName, translate } from "./i18n.js?v=0.9.0";
+import * as M from "./model.js?v=0.9.0";
+import { skylightSketch, windowSketch } from "./sketches.js?v=0.9.0";
+import { COLORS, compass, dayChart } from "./sun.js?v=0.9.0";
 
 const TABS = ["status", "covers", "groups", "plans", "priorities", "settings", "help"];
 const STATUS_REFRESH_MS = 15000;
 const SAVE_DELAY_MS = 400;
 const LIVE_THROTTLE_MS = 1000;
-const ICON_URL = new URL("./icon.png?v=0.8.0", import.meta.url).href;
+const ICON_URL = new URL("./icon.png?v=0.9.0", import.meta.url).href;
 const SORT_KEY = "simple_cover_plan_cover_sort";
 const SUN_KEY = "simple_cover_plan_sun"; // what the sun card shows
 const ERROR_KEY = "simple_cover_plan_errors"; // errors that could not be sent yet
-const PANEL_VERSION = "0.8.0";
+const PANEL_VERSION = "0.9.0";
 const RETRY_MS = [2000, 5000, 10000, 30000];
 const REPEAT_MS = 60000; // the same error is reported once a minute at most
 const SENSOR_PREFIXES = ["sensor.", "binary_sensor.", "input_boolean.", "input_number.", "input_select.", "weather."];
 const CLASS_ORDER = ["temperature", "illuminance", "wind_speed", "humidity", "precipitation", "precipitation_intensity"];
 
+// Home Assistant rejects with numbers, {code, message}, {error: {...}} or {body: {...}}.
+function errorText(err) {
+  if (typeof err === "number") return `connection error ${err}`;
+  const parts = [err?.message, err?.error?.message, err?.body?.message, err?.body, err?.code, err?.error?.code, err?.error, err];
+  const text = parts.find((v) => (typeof v === "string" && v) || typeof v === "number");
+  if (text !== undefined) return String(text);
+  try {
+    return JSON.stringify(err) ?? "unknown error";
+  } catch {
+    return String(err);
+  }
+}
+
 const STYLE = `
+.fields2 select, .field select { max-width:100%; text-overflow:ellipsis; }
+.bar-row { display:grid; grid-template-columns:minmax(0,104px) minmax(0,1fr); gap:8px; align-items:center; width:100%; border:0; background:transparent; color:inherit; font:inherit; font-size:13px; padding:3px 0; text-align:left; cursor:pointer; }
+.bar-name { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.bar { position:relative; display:block; height:14px; border-radius:3px; overflow:hidden; background: var(--secondary-background-color, #eee); }
+.seg { position:absolute; top:0; bottom:0; box-sizing:border-box; background: var(--primary-color, #03a9f4); }
+.seg.part { opacity:.45; }
+.seg.hand { background: repeating-linear-gradient(135deg, var(--primary-color, #03a9f4) 0 3px, transparent 3px 6px); }
+.seg.vs { border-left:2px dashed var(--primary-text-color, #000); }
+.seg.ve { border-right:2px dashed var(--primary-text-color, #000); }
+.nowline { position:absolute; top:0; bottom:0; width:2px; background: var(--error-color, #db4437); }
+.legend { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:12px; color: var(--secondary-text-color); margin:8px 0; }
+.legend i { display:inline-block; position:static; width:10px; height:10px; margin-right:4px; }
 :host { display:block; font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); color: var(--primary-text-color); background: var(--primary-background-color); min-height:100vh; box-sizing:border-box; }
 header { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; padding:12px 16px; background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, #fff); position:sticky; top:0; z-index:2; }
 h1 b { font-weight:700; }
@@ -123,7 +148,9 @@ export class SimpleCoverPlanPanel extends HTMLElement {
     this._manualPos = {};
     this._sun = null;
     this._sunDay = "";
-    this._timeline = null;
+    this._dayPlan = null;
+    this._barDay = 0; // 0 today, 1 tomorrow
+    this._barPick = null; // cover whose times are shown
     this._sunPick = this._readSunPick();
     this._sort = this._readSort();
     this.attachShadow({ mode: "open" });
@@ -281,7 +308,7 @@ export class SimpleCoverPlanPanel extends HTMLElement {
 
   // Remember an error for the debug log of the integration and try to send it. Returns the text.
   _report(where, err) {
-    const message = typeof err === "number" ? `connection error ${err}` : err?.message || err?.code || String(err);
+    const message = errorText(err);
     const key = `${where}|${message}`;
     const now = Date.now();
     if (now - (this._reported.get(key) || 0) >= REPEAT_MS) {
@@ -359,8 +386,8 @@ export class SimpleCoverPlanPanel extends HTMLElement {
         this._sunDay = today;
       }
       if (this._open.has("timeline")) {
-        const items = await this._hass.callWS({ type: "simple_cover_plan/timeline" });
-        this._timeline = Array.isArray(items) ? items : null;
+        const plan = await this._hass.callWS({ type: "simple_cover_plan/day_plan" });
+        this._dayPlan = plan?.covers ? plan : null;
       }
     } catch (err) {
       this._report("sun", err);
@@ -646,6 +673,18 @@ export class SimpleCoverPlanPanel extends HTMLElement {
         return this._service("pause", { group: d.group, until_plan_change: false });
       case "group-resume":
         return this._service("resume", { group: d.group });
+      case "bar-day":
+        this._barDay = Number(d.day);
+        return this._render();
+      case "bar-pick":
+        this._barPick = d.id;
+        return this._render();
+      case "test-toggle":
+        this._hass
+          .callWS({ type: "simple_cover_plan/test/set", enabled: d.enabled === "true" })
+          .then(() => this._refreshStatus())
+          .catch((err) => this._banner("error", this._t("common.error", { message: this._report("test mode", err) })));
+        return;
       case "house-toggle":
         this._hass.callWS({ type: "simple_cover_plan/house/set", enabled: d.enabled === "true" }).then(() => this._refreshStatus());
         return;
@@ -1099,6 +1138,8 @@ export class SimpleCoverPlanPanel extends HTMLElement {
     const house = `<div class="card"><h2>${M.esc(this._t("house.title"))}</h2>
       <div class="row"><span class="grow">${M.esc(this._t("house.day_type"))}</span><span class="badge info">${M.esc(this._t(`daytype.${s.day_type}`))}</span></div>
       <div class="row"><span class="grow">${M.esc(this._t("house.automation"))}</span><span class="badge ${s.house_enabled ? "" : "warn"}">${M.esc(this._t(s.house_enabled ? "common.on" : "common.off"))}</span>${toggle}</div>
+      <div class="row"><span class="grow">${M.esc(this._t("house.test"))}</span><span class="badge ${s.test_until ? "warn" : ""}">${M.esc(s.test_until ? this._t("house.test_until", { time: this._fmtDateTime(s.test_until) }) : this._t("common.off"))}</span><button class="action secondary small" data-action="test-toggle" data-enabled="${s.test_until ? "false" : "true"}">${M.esc(this._t(s.test_until ? "status.house_off" : "status.house_on"))}</button></div>
+      <div class="muted">${M.esc(this._t("house.test_help"))}</div>
       <div class="row"><span class="grow">${M.esc(this._t("house.sun_released"))}</span><span class="badge">${M.esc(this._t(s.sun_released ? "common.yes" : "common.no"))}</span></div>
       <div class="muted">${M.esc(this._t("status.release_help"))}</div>
       <div class="row"><span class="grow">${M.esc(this._t("house.away"))}</span><span class="badge">${M.esc(this._t(s.absent ? "common.yes" : "common.no"))}</span></div>
@@ -1190,24 +1231,65 @@ export class SimpleCoverPlanPanel extends HTMLElement {
       ${times}${rows.length ? `<div class="muted">${M.esc(this._t("sun.help"))}</div>` : ""}</details></div>`;
   }
 
+  // Day bars: one row per cover, sorted by group.
   _timelineCard() {
     const open = this._open.has("timeline");
     let body = `<p class="muted">${M.esc(this._t("common.loading"))}</p>`;
-    if (open && this._timeline) {
-      // Covers that do the same at the same time share one line.
-      const lines = new Map();
-      for (const item of this._timeline) {
-        const key = `${item.at}|${item.position}|${item.plan_name}`;
-        if (!lines.has(key)) lines.set(key, { ...item, covers: [] });
-        const cover = this._model.covers.find((c) => c.id === item.cover_id);
-        if (cover) lines.get(key).covers.push(M.coverLabel(cover));
-      }
-      body = lines.size
-        ? [...lines.values()].map((l) => `<div class="entry"><strong>${M.esc(this._fmtDateTime(l.at))}</strong> · ${l.position} % <span class="muted">${M.esc(l.plan_name || this._t("reason.default"))}</span><div class="muted">${M.esc(l.covers.join(", "))}</div></div>`).join("")
-        : `<p class="muted">${M.esc(this._t("timeline.empty"))}</p>`;
-    }
+    if (open && this._dayPlan) body = this._dayBars();
     return `<div class="card"><details data-open="timeline" ${open ? "open" : ""}><summary class="title">${M.esc(this._t("timeline.title"))}</summary>
       ${body}<div class="muted">${M.esc(this._t("timeline.note"))}</div></details></div>`;
+  }
+
+  _dayBars() {
+    const { covers, now } = this._dayPlan;
+    const day = this._barDay;
+    const model = this._model;
+    const seen = new Set();
+    const sections = [];
+    for (const group of model.groups) {
+      const ids = group.members.filter((id) => covers[id] && !seen.has(id));
+      ids.forEach((id) => seen.add(id));
+      if (ids.length) sections.push([group.name || group.id, ids]);
+    }
+    const loose = model.covers.map((c) => c.id).filter((id) => covers[id] && !seen.has(id));
+    if (loose.length) sections.push([this._t("status.other"), loose]);
+    if (!sections.length) return `<p class="muted">${M.esc(this._t("timeline.empty"))}</p>`;
+
+    const percent = (m) => ((m / 1440) * 100).toFixed(2);
+    const clock = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+    // Almost closed (up to 10 %) looks closed, almost open (from 95 %) looks open.
+    const kind = (position) => (position === null ? "hand" : position <= 10 ? "" : "part");
+    const segment = ([from, to, position, startVaries, endVaries]) =>
+      position !== null && position >= 95 ? "" : `<span class="seg ${kind(position)} ${startVaries ? "vs" : ""} ${endVaries ? "ve" : ""}" style="left:${percent(from)}%;width:${percent(to - from)}%"></span>`;
+    const describe = (parts) =>
+      parts.length
+        ? parts.map(([from, to, position]) => `${clock(from)}–${clock(to)} ${position === null ? this._t("timeline.hand") : `${position} %`}`).join(" · ")
+        : this._t("timeline.open");
+    const rows = sections
+      .map(([title, ids]) => {
+        const lines = ids
+          .map((id) => {
+            const cover = model.covers.find((c) => c.id === id);
+            const parts = covers[id][day];
+            const label = M.coverLabel(cover);
+            return `<button class="bar-row" data-action="bar-pick" data-id="${M.esc(id)}" aria-label="${M.esc(`${label}: ${describe(parts)}`)}">
+              <span class="bar-name">${M.esc(label)}</span><span class="bar">${parts.map(segment).join("")}${day === 0 ? `<span class="nowline" style="left:${percent(now)}%"></span>` : ""}</span></button>`;
+          })
+          .join("");
+        return `<div class="muted">${M.esc(title)}</div>${lines}`;
+      })
+      .join("");
+    const pick = model.covers.find((c) => c.id === this._barPick);
+    const info = pick && covers[pick.id] ? `${M.coverLabel(pick)}: ${describe(covers[pick.id][day])}` : this._t("timeline.tap");
+    const toggle = [0, 1]
+      .map((d) => `<button class="chip ${d === day ? "on" : ""}" data-action="bar-day" data-day="${d}" aria-pressed="${d === day}">${M.esc(this._t(d ? "timeline.tomorrow" : "timeline.today"))}</button>`)
+      .join("");
+    const key = (cls, label) => `<span><i class="seg ${cls}"></i>${M.esc(this._t(label))}</span>`;
+    return `<div class="chips">${toggle}</div>
+      <div class="bar-row" aria-hidden="true"><span></span><span style="display:flex;justify-content:space-between" class="muted"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></span></div>
+      ${rows}
+      <div class="muted" aria-live="polite">${M.esc(info)}</div>
+      <div class="legend">${key("", "timeline.closed")}${key("part", "timeline.part")}${key("hand", "timeline.hand")}<span>┆ ${M.esc(this._t("timeline.varies"))}</span></div>`;
   }
 
   _groupControls(group) {
@@ -1252,7 +1334,7 @@ export class SimpleCoverPlanPanel extends HTMLElement {
       ? `${this._fmtDateTime(d.next.at)}:${pos(d.next.position)} ${d.next.plan_name || this._t("reason.default")}`
       : this._t("status.next_none");
     const rows = (d.history || [])
-      .map((h) => `<li>${M.esc(this._fmtDateTime(h.at))}: ${M.esc(this._t(`history.${h.event}`))}${M.esc(pos(h.position))}${h.plan ? ` (${M.esc(h.plan)})` : ""}</li>`)
+      .map((h) => `<li>${M.esc(this._fmtDateTime(h.at))}: ${M.esc(this._t(`history.${h.event}`))}${M.esc(pos(h.position))}${h.plan ? ` (${M.esc(h.plan)})` : ""}${h.count > 1 ? ` ${M.esc(h.count)}×` : ""}</li>`)
       .join("");
     return `<div><strong>${M.esc(this._t("status.next"))}</strong><div class="muted">${M.esc(next)}</div><div class="muted">${M.esc(this._t("status.next_note"))}</div></div>
       <div><strong>${M.esc(this._t("status.history"))}</strong>${rows ? `<ul class="chain">${rows}</ul>` : `<div class="muted">${M.esc(this._t("status.history_empty"))}</div>`}</div>`;
