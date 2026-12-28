@@ -20,7 +20,26 @@ SCAN_INTERVAL_MINUTES = 1
 HOLIDAY_REFRESH_DAYS = 7
 
 SCHOOL_HOLIDAYS_API = "https://schulferien-api.de/api/v2/{year}"
-STATE_CODES = ["BW", "BY", "BE", "BB", "HB", "HH", "HE", "MV", "NI", "NW", "RP", "SL", "SN", "ST", "SH", "TH"]
+# Codes of the German states with their names (proper names, the same in every language)
+STATE_NAMES = {
+    "BW": "Baden-Württemberg",
+    "BY": "Bayern",
+    "BE": "Berlin",
+    "BB": "Brandenburg",
+    "HB": "Bremen",
+    "HH": "Hamburg",
+    "HE": "Hessen",
+    "MV": "Mecklenburg-Vorpommern",
+    "NI": "Niedersachsen",
+    "NW": "Nordrhein-Westfalen",
+    "RP": "Rheinland-Pfalz",
+    "SL": "Saarland",
+    "SN": "Sachsen",
+    "ST": "Sachsen-Anhalt",
+    "SH": "Schleswig-Holstein",
+    "TH": "Thüringen",
+}
+STATE_CODES = list(STATE_NAMES)
 
 EVENT_MOVED = f"{DOMAIN}_moved"
 EVENT_MOVE_FAILED = f"{DOMAIN}_move_failed"

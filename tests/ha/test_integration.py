@@ -413,3 +413,14 @@ async def test_websocket_test_mode(hass: HomeAssistant, hass_ws_client, mock_ent
     assert (await client.receive_json())["result"]["test_until"]
     await client.send_json({"id": 3, "type": "simple_cover_plan/test/set", "enabled": False})
     assert (await client.receive_json())["success"]
+
+
+async def test_options_holiday_step_shows(hass: HomeAssistant, mock_entry, stored_model) -> None:
+    assert await hass.config_entries.async_setup(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    result = await hass.config_entries.options.async_init(mock_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "holidays"})
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"holiday_source": "none", "holiday_state": "BW"}
+    )
+    assert result["type"] == "create_entry"

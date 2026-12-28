@@ -5,10 +5,11 @@ from __future__ import annotations
 import logging
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
-from .const import MODEL_STORAGE_KEY, PLATFORMS, STATE_STORAGE_KEY, STORAGE_VERSION, VERSION
+from .const import DOMAIN, MODEL_STORAGE_KEY, PLATFORMS, STATE_STORAGE_KEY, STORAGE_VERSION, VERSION
 from .controller import Controller
 from .coordinator import SimpleCoverPlanConfigEntry, SimpleCoverPlanCoordinator
 from .engine import model_from_dict
@@ -20,6 +21,8 @@ from .state import RuntimeState, Settings
 from .ws_api import async_setup_ws_api
 
 _LOGGER = logging.getLogger(__name__)
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:

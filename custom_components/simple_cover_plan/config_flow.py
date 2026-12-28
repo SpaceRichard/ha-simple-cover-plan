@@ -9,9 +9,17 @@ from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFl
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
-from .const import DOMAIN, NAME, STATE_CODES
+from .const import DOMAIN, NAME, STATE_NAMES
 from .settings_schema import DEFAULT_OPTIONS
 from .state import PAUSE_DURATION, PAUSE_PLAN_CHANGE
+
+def _state_select() -> selector.SelectSelector:
+    """State codes are upper case, which translation keys must not be: label them here."""
+    options = [selector.SelectOptionDict(value=code, label=name) for code, name in STATE_NAMES.items()]
+    return selector.SelectSelector(
+        selector.SelectSelectorConfig(options=options, mode=selector.SelectSelectorMode.DROPDOWN)
+    )
+
 
 def _select(options: list[str], key: str) -> selector.SelectSelector:
     return selector.SelectSelector(
@@ -87,7 +95,7 @@ class SimpleCoverPlanOptionsFlow(OptionsFlow):
         schema = vol.Schema(
             {
                 vol.Required("holiday_source", default="none"): _select(["none", "api"], "holiday_source"),
-                vol.Optional("holiday_state"): _select(STATE_CODES, "holiday_state"),
+                vol.Optional("holiday_state"): _state_select(),
             }
         )
         return self.async_show_form(step_id="holidays", data_schema=self._suggest(schema))
