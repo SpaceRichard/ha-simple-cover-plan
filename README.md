@@ -15,9 +15,12 @@
 
 ## Deutsch
 
+SimpleCoverPlan ist aus einer kleinen Idee entstanden: Die Rollladensteuerung soll übersichtlich an einem Ort
+liegen, statt über viele einzelne Automationen verteilt zu sein. Dabei beschränkt sie sich auf das
+Wesentliche. Sie hat nicht den Anspruch, jede Funktion abzudecken, sondern will eine solide Basis sein.
+
 ### Motto: Simple
-SimpleCoverPlan will nicht alles können. Funktionen dürfen dazukommen, aber die Bedienung darf nicht
-komplizierter werden. Alles besteht aus vier Bausteinen:
+Funktionen dürfen dazukommen, aber die Bedienung darf nicht komplizierter werden. Alles besteht aus vier Bausteinen:
 
 | Baustein | Aufgabe |
 |---|---|
@@ -172,9 +175,12 @@ Fehler und Wünsche: [Issues](https://github.com/SpaceRichard/ha-simple-cover-pl
 
 ## English
 
+SimpleCoverPlan started from a small idea: cover control should be clearly arranged in one place instead of
+being spread over many separate automations. At the same time it sticks to the essentials. It does not aim to
+cover every function, but to be a solid base.
+
 ### Motto: simple
-SimpleCoverPlan does not try to do everything. Features may be added, but using it must not become more
-complex. It consists of four building blocks:
+Features may be added, but using it must not become more complex. It consists of four building blocks:
 
 | Block | Purpose |
 |---|---|
