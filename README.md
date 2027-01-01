@@ -26,6 +26,27 @@ komplizierter werden. Alles besteht aus vier Bausteinen:
 | **Plan** | Was wann passiert |
 | **Zuweisung** | Plan an Haus, Gruppe oder Rollladen, mit Priorität |
 
+### Einordnung: andere Lösungen
+Für die Rollladensteuerung gibt es gute Projekte. Sie setzen andere Schwerpunkte:
+
+| Projekt | Schwerpunkt | Einrichtung | Passt, wenn du … |
+|---|---|---|---|
+| **SimpleCoverPlan** | Wenige Bausteine, klare Rangfolge | Eigenes Panel; Pläne an Haus, Gruppe oder Rollladen | eine Regel einmal festlegen und nachvollziehen willst, warum ein Rollladen so steht |
+| [Shutter Pilot](https://github.com/fschubi/shutter_pilot) | Großer Funktionsumfang, auch Markisen und Dachfenster | Eigenes Panel; Steuerung je Bereich | viele Sonderfunktionen und Sprachen brauchst |
+| [Adaptive Cover Pro](https://github.com/jrhubott/adaptive-cover-pro) | Position nach Sonnenstand und Fenstergeometrie, Klimamodus | Integration; Dashboard-Karte als eigenes Projekt | Lamellen hast oder die Beschattung genau berechnen willst |
+| [Cover Control Automation](https://community.home-assistant.io/t/cover-control-automation-cca-a-comprehensive-and-highly-configurable-roller-blind-blueprint/680539) | Sehr fein einstellbare Automation, auch mit Kalender und Lüften | Blueprint: Automation je Rollladen mit Text-Helfer | lieber mit HA-Automationen und Traces arbeitest |
+
+**Was SimpleCoverPlan anders macht**
+- Zeitplan, Sonnenschutz, Sonder- und Schutzplan sind getrennte Pläne. Jeder wird für sich dem Haus, einer
+  Gruppe oder einem Rollladen zugewiesen, die Priorität entscheidet.
+- Der Status nennt zu jedem Rollladen den gewinnenden Plan, den Grund und den nächsten Schritt.
+- Cover ohne Positionsrückmeldung werden über die Laufzeit gesteuert.
+
+**Wofür andere besser passen:** Lamellen, Markisen mit eigener Logik, weitere Sprachen als Deutsch und
+Englisch, ältere HA-Versionen als 2026.11. SimpleCoverPlan ist außerdem noch jung (Version 0.9).
+
+*Stand Januar 2027, nach den Angaben der Projektseiten. Korrekturen gern als Issue.*
+
 ### Beispiele
 Alle Bilder zeigen Beispieldaten.
 
@@ -161,6 +182,27 @@ complex. It consists of four building blocks:
 | **Group** | Collects covers, with driving order and gap |
 | **Plan** | What happens when |
 | **Assignment** | Binds a plan to the house, a group or a cover, with a priority |
+
+### How it compares
+There are good projects for controlling covers. They focus on different things:
+
+| Project | Focus | Setup | Fits if you … |
+|---|---|---|---|
+| **SimpleCoverPlan** | Few building blocks, clear priorities | Own panel; plans on the house, a group or a cover | want to define a rule once and see why a cover is where it is |
+| [Shutter Pilot](https://github.com/fschubi/shutter_pilot) | Wide range of functions, including awnings and roof windows | Own panel; control per area | need many special functions and languages |
+| [Adaptive Cover Pro](https://github.com/jrhubott/adaptive-cover-pro) | Position from sun and window geometry, climate mode | Integration; dashboard card as a separate project | have slats or want precisely calculated shading |
+| [Cover Control Automation](https://community.home-assistant.io/t/cover-control-automation-cca-a-comprehensive-and-highly-configurable-roller-blind-blueprint/680539) | Finely adjustable automation, also with calendar and ventilation | Blueprint: one automation per cover with a text helper | prefer working with HA automations and traces |
+
+**What SimpleCoverPlan does differently**
+- Schedule, sun protection, special and protection plan are separate plans. Each is assigned on its own to
+  the house, a group or a cover, and the priority decides.
+- The status names the winning plan, the reason and the next step for every cover.
+- Covers without position feedback are driven by travel time.
+
+**Where others fit better:** slats, awnings with their own logic, languages other than German and English,
+HA versions older than 2026.11. SimpleCoverPlan is also still young (version 0.9).
+
+*As of January 2027, based on the project pages. Corrections are welcome as an issue.*
 
 ### Examples
 All pictures show sample data.
