@@ -23,7 +23,9 @@ Zum Start zwei bis drei Rollläden und ein Zeitplan am Haus.
 - [ ] Neustart von Home Assistant: keine unerwartete Fahrt, Pausen bleiben
 - [ ] Testmodus: Taster ohne Pause; Tür auf/zu fährt; endet nach 60 Minuten, alle zurück auf Plan
 - [ ] Schutzplan und Tür fahren auch nach Taster-Bedienung
-- [ ] Pause endet bei „Keine Aktion“ und bei Rollläden ohne Zeitfenster
+- [ ] Pause bleibt am Fensterende (Rollladen fährt nicht hoch) und endet beim nächsten Zeitplan-Start
+- [ ] Bei Rollläden ohne Zeitfenster endet die Pause nach der Pausendauer
+- [ ] Schalter Pause (Haus, Gruppe) per Oberfläche und Sprache; Aus fährt auf Planposition
 - [ ] Tagesbalken: Zeiten stimmen, Heute/Morgen, Antippen zeigt Zeiten (Handy)
 - [ ] Neustart bei aktivem Sturm- oder Sonnenschutz: keine Fahrt
 

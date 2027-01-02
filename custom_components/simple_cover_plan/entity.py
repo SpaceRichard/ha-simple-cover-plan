@@ -40,3 +40,27 @@ class CoverEntity(CoordinatorEntity[SimpleCoverPlanCoordinator]):
     @property
     def available(self) -> bool:
         return super().available and self.cover_id in self.coordinator.controller.model.covers
+
+
+class GroupEntity(CoordinatorEntity[SimpleCoverPlanCoordinator]):
+    """One device per group, named like the group, so that voice commands stay short."""
+
+    _attr_has_entity_name = True
+
+    def __init__(self, coordinator: SimpleCoverPlanCoordinator, group_id: str, key: str) -> None:
+        super().__init__(coordinator)
+        entry_id = coordinator.config_entry.entry_id
+        self.group_id = group_id
+        self._attr_translation_key = key
+        self._attr_unique_id = f"{entry_id}_group_{group_id}_{key}"
+        group = coordinator.controller.model.groups[group_id]
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, f"{entry_id}_group_{group_id}")},
+            name=group.name or group_id,
+            manufacturer=NAME,
+            via_device=(DOMAIN, entry_id),
+        )
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.group_id in self.coordinator.controller.model.groups

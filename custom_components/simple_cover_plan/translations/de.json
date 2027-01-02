@@ -30,7 +30,7 @@
           "check_delay_s": "Wartezeit der Prüfung"
         },
         "data_description": {
-          "pause_mode": "Bis zum nächsten Planwechsel oder für eine feste Dauer.",
+          "pause_mode": "Bis zum nächsten Start im Zeitplan oder für eine feste Dauer.",
           "pause_minutes": "Nur bei fester Dauer.",
           "check_delay_s": "Sekunden nach dem Fahrbefehl."
         }
@@ -59,7 +59,7 @@
   "selector": {
     "pause_mode": {
       "options": {
-        "plan_change": "Bis zum nächsten Planwechsel",
+        "plan_change": "Bis zum nächsten Start im Zeitplan",
         "duration": "Für eine feste Dauer"
       }
     },
@@ -90,6 +90,9 @@
     "switch": {
       "automation": {
         "name": "Automatik"
+      },
+      "pause": {
+        "name": "Pause"
       }
     },
     "binary_sensor": {
@@ -135,11 +138,11 @@
         },
         "minutes": {
           "name": "Minuten",
-          "description": "Feste Dauer. Ohne Angabe dauert die Pause bis zum nächsten Planwechsel."
+          "description": "Feste Dauer. Ohne Angabe dauert die Pause bis zum nächsten Start im Zeitplan."
         },
         "until_plan_change": {
-          "name": "Bis zum Planwechsel",
-          "description": "Ohne Dauer: Ende beim nächsten Planwechsel, oder pausiert bis zum Fortsetzen, wenn ausgeschaltet."
+          "name": "Bis zum nächsten Start",
+          "description": "Ohne Dauer: Ende beim nächsten Start im Zeitplan, oder pausiert bis zum Fortsetzen, wenn ausgeschaltet."
         }
       }
     },

@@ -1003,7 +1003,7 @@ test("load errors are retried by button and reported to the debug log", async ()
   assert.match($(panel, "main").textContent, /Upper floor/);
   const report = env.calls.ws.find((m) => m.type.endsWith("/panel_error"));
   assert.equal(report.errors[0].where, "load");
-  assert.equal(report.errors[0].version, "0.9.0");
+  assert.equal(report.errors[0].version, "0.9.1");
   assert.equal(localStorage.getItem("simple_cover_plan_errors"), "[]");
   panel.remove();
 });

@@ -2,6 +2,11 @@
 
 Package labels are the delivery rounds; the integration version is in `manifest.json`.
 
+## 0.9.1
+- Changed: a pause now ends only when a schedule or special plan starts. The end of a time window no longer
+  opens a paused cover; sun protection waits too.
+- New: *Pause* switch for the house and for each group (voice control); off means resume.
+
 ## 0.9.0
 - Test mode for the whole house: no pause after manual operation, ends after 60 minutes, then every cover
   returns to its plan.

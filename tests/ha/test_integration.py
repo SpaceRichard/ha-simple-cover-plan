@@ -439,3 +439,55 @@ async def test_sidebar_entry_follows_the_settings(hass: HomeAssistant, mock_entr
     hass.config_entries.async_update_entry(mock_entry, options={"panel_show": False})
     await hass.async_block_till_done()
     assert hass.data["frontend_panels"]["simple-cover-plan"].sidebar_title is None
+
+
+async def test_pause_switches_for_house_and_group(
+    hass: HomeAssistant, mock_entry, stored_model, cover_calls, noon
+) -> None:
+    set_cover(hass, "cover.example_1", 100)
+    set_cover(hass, "cover.example_2", 100)
+    await _setup(hass, mock_entry)
+    for entity_id in ("switch.group_pause", "switch.simplecoverplan_pause"):
+        assert hass.states.get(entity_id).state == "off"
+        await hass.services.async_call("switch", "turn_on", {"entity_id": entity_id}, blocking=True)
+        await hass.async_block_till_done()
+        assert hass.states.get(entity_id).state == "on"
+        assert hass.states.get("sensor.example_2_decision").attributes["paused"] is True
+        await hass.services.async_call("switch", "turn_off", {"entity_id": entity_id}, blocking=True)
+        await hass.async_block_till_done()
+        assert hass.states.get("sensor.example_2_decision").attributes["paused"] is False
+
+
+async def test_pause_switch_keeps_off_and_follows_groups(
+    hass: HomeAssistant, mock_entry, stored_model, cover_calls, noon
+) -> None:
+    from dataclasses import replace
+
+    from custom_components.simple_cover_plan.engine.models import Group
+    from homeassistant.helpers import device_registry as dr
+
+    set_cover(hass, "cover.example_1", 100)
+    set_cover(hass, "cover.example_2", 100)
+    await _setup(hass, mock_entry)
+    coordinator = mock_entry.runtime_data
+    controller = coordinator.controller
+    controller.pause(["c1", "c2"], minutes=None, until_plan_change=False)  # "off until revoked"
+    await coordinator.async_refresh()
+    await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.group_pause"}, blocking=True)
+    await hass.async_block_till_done()
+    assert set(controller.state.pauses) == {"c1", "c2"}
+
+    model = controller.model
+    registry = dr.async_get(hass)
+    key = ("simple_cover_plan", f"{mock_entry.entry_id}_group_g")
+    await coordinator.async_set_model(replace(model, groups={"g": replace(model.groups["g"], name="Upstairs")}))
+    await hass.async_block_till_done()
+    assert registry.async_get_device(identifiers={key}).name == "Upstairs"
+    groups = {**controller.model.groups, "h": Group("h", "Hall", ("c1",))}
+    await coordinator.async_set_model(replace(controller.model, groups=groups))
+    await hass.async_block_till_done()
+    assert hass.states.get("switch.hall_pause") is not None
+    await coordinator.async_set_model(replace(controller.model, groups={}, assignments=[]))
+    await hass.async_block_till_done()
+    assert registry.async_get_device(identifiers={key}) is None
+    assert hass.states.get("switch.hall_pause") is None

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Literal
 
 from .context import Context
@@ -17,6 +17,7 @@ from .models import (
     SpecialPlan,
     SunPlan,
 )
+from .preview import plan_window
 from .solar import shading_position, sun_in_view
 from .windows import month_day_in_range, window_state
 
@@ -150,3 +151,18 @@ def evaluate_plan(plan: AnyPlan, cover: Cover, ctx: Context) -> Outcome:
                 "limit", min_position=effect.min_position, max_position=effect.max_position, detail="triggered"
             )
     raise TypeError(f"Unknown plan type: {type(plan)!r}")
+
+
+def started_since(plans, ctx: Context, since: datetime) -> bool:
+    """Whether a time window of one of these effective plans has started after ``since`` (up to now).
+
+    This is what ends a pause: a plan that starts. A window that ends does not."""
+    today = ctx.now.date()
+    day = max(since.astimezone(ctx.now.tzinfo).date(), today - timedelta(days=31)) - timedelta(days=1)
+    while day <= today:
+        for effective in plans:
+            window = plan_window(effective.plan, ctx, day)
+            if window is not None and since < window[0] <= ctx.now:
+                return True
+        day += timedelta(days=1)
+    return False

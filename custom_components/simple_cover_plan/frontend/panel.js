@@ -1,18 +1,18 @@
 // SimpleCoverPlan configuration panel. One web component, no build step, no dependencies.
-import { STATE_NAMES, directionName, translate } from "./i18n.js?v=0.9.0";
-import * as M from "./model.js?v=0.9.0";
-import { skylightSketch, windowSketch } from "./sketches.js?v=0.9.0";
-import { COLORS, compass, dayChart } from "./sun.js?v=0.9.0";
+import { STATE_NAMES, directionName, translate } from "./i18n.js?v=0.9.1";
+import * as M from "./model.js?v=0.9.1";
+import { skylightSketch, windowSketch } from "./sketches.js?v=0.9.1";
+import { COLORS, compass, dayChart } from "./sun.js?v=0.9.1";
 
 const TABS = ["status", "covers", "groups", "plans", "priorities", "settings", "help"];
 const STATUS_REFRESH_MS = 15000;
 const SAVE_DELAY_MS = 400;
 const LIVE_THROTTLE_MS = 1000;
-const ICON_URL = new URL("./icon.png?v=0.9.0", import.meta.url).href;
+const ICON_URL = new URL("./icon.png?v=0.9.1", import.meta.url).href;
 const SORT_KEY = "simple_cover_plan_cover_sort";
 const SUN_KEY = "simple_cover_plan_sun"; // what the sun card shows
 const ERROR_KEY = "simple_cover_plan_errors"; // errors that could not be sent yet
-const PANEL_VERSION = "0.9.0";
+const PANEL_VERSION = "0.9.1";
 const RETRY_MS = [2000, 5000, 10000, 30000];
 const REPEAT_MS = 60000; // the same error is reported once a minute at most
 const SENSOR_PREFIXES = ["sensor.", "binary_sensor.", "input_boolean.", "input_number.", "input_select.", "weather."];

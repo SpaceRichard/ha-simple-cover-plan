@@ -10,8 +10,7 @@ from datetime import datetime
 class Pause:
     started: datetime
     until: datetime | None = None  # fixed duration
-    until_plan_change: bool = False  # ends when a different plan wins
-    source_plan_id: str | None = None  # plan that was in effect when the pause started
+    until_plan_change: bool = False  # ends when the next time window of a schedule starts
 
     def expired(self, now: datetime) -> bool:
         return self.until is not None and now >= self.until
@@ -21,7 +20,6 @@ class Pause:
             "started": self.started.isoformat(),
             "until": self.until.isoformat() if self.until else None,
             "until_plan_change": self.until_plan_change,
-            "source_plan_id": self.source_plan_id,
         }
 
     @classmethod
@@ -30,5 +28,4 @@ class Pause:
             started=datetime.fromisoformat(data["started"]),
             until=datetime.fromisoformat(data["until"]) if data.get("until") else None,
             until_plan_change=bool(data.get("until_plan_change")),
-            source_plan_id=data.get("source_plan_id"),
         )

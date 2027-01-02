@@ -127,14 +127,20 @@ class SimpleCoverPlanCoordinator(DataUpdateCoordinator[dict[str, Decision]]):
     async def async_set_model(self, model: Model) -> None:
         """Replace and persist the model (used by the WebSocket API)."""
         removed = set(self.controller.model.covers) - set(model.covers)
+        removed_groups = set(self.controller.model.groups) - set(model.groups)
         await self.model_store.async_save(model_to_dict(model))
         self.controller.replace_model(model)
         self.async_setup_listeners()
         registry = dr.async_get(self.hass)
-        for cover_id in removed:
-            device = registry.async_get_device(identifiers={(DOMAIN, f"{self.config_entry.entry_id}_{cover_id}")})
+        entry_id = self.config_entry.entry_id
+        for key in [*removed, *(f"group_{g}" for g in removed_groups)]:
+            device = registry.async_get_device(identifiers={(DOMAIN, f"{entry_id}_{key}")})
             if device:
-                registry.async_update_device(device.id, remove_config_entry_id=self.config_entry.entry_id)
+                registry.async_update_device(device.id, remove_config_entry_id=entry_id)
+        for group in model.groups.values():  # a renamed group renames its device
+            device = registry.async_get_device(identifiers={(DOMAIN, f"{entry_id}_group_{group.id}")})
+            if device:
+                registry.async_update_device(device.id, name=group.name or group.id)
         await self.async_refresh()
 
     async def async_apply_settings(self) -> None:

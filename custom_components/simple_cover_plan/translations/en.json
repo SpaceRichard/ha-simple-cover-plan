@@ -30,7 +30,7 @@
           "check_delay_s": "Check delay"
         },
         "data_description": {
-          "pause_mode": "Until the next plan change, or for a fixed duration.",
+          "pause_mode": "Until the next schedule start, or for a fixed duration.",
           "pause_minutes": "Only used for a fixed duration.",
           "check_delay_s": "Seconds after a drive command."
         }
@@ -59,7 +59,7 @@
   "selector": {
     "pause_mode": {
       "options": {
-        "plan_change": "Until the next plan change",
+        "plan_change": "Until the next schedule start",
         "duration": "For a fixed duration"
       }
     },
@@ -90,6 +90,9 @@
     "switch": {
       "automation": {
         "name": "Automation"
+      },
+      "pause": {
+        "name": "Pause"
       }
     },
     "binary_sensor": {
@@ -135,11 +138,11 @@
         },
         "minutes": {
           "name": "Minutes",
-          "description": "Fixed duration. If empty, the pause lasts until the next plan change."
+          "description": "Fixed duration. If empty, the pause lasts until the next schedule start."
         },
         "until_plan_change": {
-          "name": "Until plan change",
-          "description": "With no duration: end at the next plan change, or stay paused until resumed if turned off."
+          "name": "Until next schedule start",
+          "description": "With no duration: end at the next schedule start, or stay paused until resumed if turned off."
         }
       }
     },

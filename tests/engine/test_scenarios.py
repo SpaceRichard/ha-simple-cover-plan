@@ -120,7 +120,7 @@ def test_08_special_plan_keeps_open_until_2100(south):
 
 def test_09_manual_move_pauses_until_plan_change(south):
     model = _model(south, night_plan())
-    pause = Pause(started=dt(*WED, 10, 0), until_plan_change=True, source_plan_id=None)
+    pause = Pause(started=dt(*WED, 10, 0), until_plan_change=True)
     for hour, minute in ((10, 5), (12, 0), (18, 59)):
         d = resolve(south, model, make_ctx(dt(*WED, hour, minute), pauses={south.id: pause}))
         assert d.kind is DecisionKind.PAUSED and not d.pause_expired

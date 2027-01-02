@@ -483,36 +483,26 @@ class Controller:
 
     # --------------------------------------------------------------------- pauses
 
-    def _boundaries(self, cover, ctx: Context) -> tuple[list[datetime], bool]:
-        """Starts and ends of the cover's time windows, and whether one of them has no end action."""
+    def _has_next_start(self, cover, ctx: Context) -> bool:
         plans, _ = effective_plans(cover, self.model)
-        moments: list[datetime] = []
-        open_end = False
         for effective in plans:
             for offset in range(-1, 15):
                 window = plan_window(effective.plan, ctx, ctx.now.date() + timedelta(days=offset))
-                if window is None:
-                    continue
-                open_end = open_end or window[1] is None
-                moments.extend(m for m in window if m is not None and m > ctx.now)
-        return sorted(moments), open_end
+                if window is not None and window[0] > ctx.now:
+                    return True
+        return False
 
     def _bound_pauses(self, now: datetime) -> None:
-        """A pause "until plan change" can last forever when the plan never changes. Then it ends at
-        the next window start or end ("no action"), or after the pause duration (no time windows)."""
+        """A pause "until the next plan start" would last forever for a cover without time windows.
+        Then it ends after the pause duration."""
         for cover_id, pause in list(self.state.pauses.items()):
             cover = self.model.covers.get(cover_id)
             if cover is None or not pause.until_plan_change or pause.until is not None:
                 continue
             ctx = replace(self._preview_context(), now=pause.started.astimezone(now.tzinfo))
-            moments, open_end = self._boundaries(cover, ctx)
-            if not moments:
-                until = pause.started + timedelta(minutes=self.settings.pause_minutes)
-            elif open_end:
-                until = moments[0]
-            else:
+            if self._has_next_start(cover, ctx):
                 continue
-            self.state.pauses[cover_id] = replace(pause, until=until)
+            self.state.pauses[cover_id] = replace(pause, until=pause.started + timedelta(minutes=self.settings.pause_minutes))
             self.save_state()
 
     # ------------------------------------------------------------------ test mode
@@ -914,7 +904,7 @@ class Controller:
         if self.settings.pause_mode == PAUSE_DURATION:
             pause = Pause(started=now, until=now + timedelta(minutes=self.settings.pause_minutes))
         else:
-            pause = Pause(started=now, until_plan_change=True, source_plan_id=decision.plan_id if decision else None)
+            pause = Pause(started=now, until_plan_change=True)
         self._set_pause(cover_id, pause, manual=True)
 
     def _staged_plan(self, decision: Decision | None):
@@ -946,11 +936,10 @@ class Controller:
         for cover_id in cover_ids:
             if cover_id not in self.model.covers:
                 continue
-            decision = self.decisions.get(cover_id)
             if minutes is not None:
                 pause = Pause(started=now, until=now + timedelta(minutes=minutes))
             elif until_plan_change:
-                pause = Pause(started=now, until_plan_change=True, source_plan_id=decision.plan_id if decision else None)
+                pause = Pause(started=now, until_plan_change=True)
             else:
                 pause = Pause(started=now)  # until resumed
             self._set_pause(cover_id, pause)
@@ -1072,7 +1061,7 @@ class Controller:
             if upcoming is not None:
                 self.state.pauses[cover_id] = Pause(started=now, until=upcoming[0])
                 return
-        self.state.pauses[cover_id] = Pause(started=now, until_plan_change=True, source_plan_id=plain.plan_id)
+        self.state.pauses[cover_id] = Pause(started=now, until_plan_change=True)
 
     async def _issue_manual(self, cover_id: str, position: int) -> None:
         cover = self.model.covers.get(cover_id)

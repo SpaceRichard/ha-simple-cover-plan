@@ -8,7 +8,7 @@ from enum import StrEnum
 from .context import Context
 from .inheritance import EffectivePlan, effective_plans
 from .models import TARGET_HOUSE, Cover, Model, ProtectionPlan, Target
-from .plans import Outcome, evaluate_plan
+from .plans import Outcome, evaluate_plan, started_since
 
 DEFAULT_POSITION = 100  # default: open
 
@@ -137,8 +137,7 @@ def resolve(cover: Cover, model: Model, ctx: Context) -> Decision:
         if pause.expired(ctx.now):
             expired = True
         elif pause.until_plan_change:
-            unpaused = _core(cover, plans, ctx, paused=False)
-            if unpaused.plan_id != pause.source_plan_id:
+            if started_since(plans, ctx, pause.started):
                 expired = True
             else:
                 paused = True

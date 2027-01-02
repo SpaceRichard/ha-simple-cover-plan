@@ -1,6 +1,6 @@
-# SimpleCoverPlan – Konzept (kompakt, Stand 0.9.0)
+# SimpleCoverPlan – Konzept (kompakt, Stand 0.9.1)
 
-Kompakte Fassung des Konzeptdokuments, passend zum Code 0.9.0.
+Kompakte Fassung des Konzeptdokuments, passend zum Code 0.9.1.
 
 ## Leitsatz
 **Simple.** Funktionen dürfen dazukommen, die Lösung darf funktionaler werden, nie komplexer.
@@ -49,9 +49,11 @@ Fehlt einem Plan die Zeile, gilt die nächste zutreffende. Ein Feiertag zählt a
 
 ## Fahren und Pause
 - Beim ersten Sehen fährt nichts. Gefahren wird nur bei geändertem Soll.
-- Manuelle Fahrt: Pause bis zum nächsten Planwechsel oder für eine Dauer; danach zurück auf die Planposition.
-- Jede solche Pause endet: bei „Keine Aktion“ am nächsten Start/Ende eines Zeitfensters, ohne
-  Zeitfenster nach der eingestellten Pausendauer.
+- Manuelle Fahrt: Pause bis zum nächsten Start im Zeitplan oder für eine Dauer; danach zurück auf die Planposition.
+- „Nächster Start“ = Beginn eines Zeitfensters (Zeitplan oder Sonderplan). Fensterende, Planende und
+  Beginn des Sonnenschutzes beenden die Pause nicht. Ohne Zeitfenster endet sie nach der Pausendauer.
+- Schalter „Pause“ fürs Haus und je Gruppe: an, wenn alle betroffenen Rollläden pausieren; Aus = Fortsetzen.
+  „Aus“ (bis Widerruf) wird durch Einschalten nicht ersetzt (0.9.1).
 - Nach Handbedienung fahren Schutzplan und Kontakt auch dann, wenn ihr Soll unverändert ist.
 - Begrenzungen von Schutzplänen gelten auch während Pause (bei „durchbricht die Pause“) und „Keine Aktion“.
 - Automatik aus verwirft auch gestaffelte, noch nicht gesendete Fahrten.
@@ -62,7 +64,7 @@ Fehlt einem Plan die Zeile, gilt die nächste zutreffende. Ein Feiertag zählt a
 - Zeitfenster, die durch die Sonne ins Leere laufen (6:00 bis Sonnenaufgang 4:50), entfallen an dem Tag.
 - Anwesenheit: eine Person in einer anderen Zone gilt als abwesend.
 - Manuell aus dem Panel (Status je Rollladen und Gruppe mit Fahrabstand, Rollläden unten): danach immer
-  Pause bis Planwechsel; „Aus“ bleibt „Aus“. Aktiver Schutzplan (auch Begrenzung) sperrt das Fahren,
+  Pause bis zum nächsten Start; „Aus“ bleibt „Aus“. Aktiver Schutzplan (auch Begrenzung) sperrt das Fahren,
   Stopp geht immer. Bei ausgeschalteter Automatik keine Sperre.
 - „Fortsetzen“ (auch nach Taster-Fahrten und per Dienst) fährt sofort auf die Planposition.
 - Panel-Fehler landen im Debug-Protokoll (`panel_error`), Laden wird automatisch wiederholt.

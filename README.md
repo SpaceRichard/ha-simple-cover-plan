@@ -88,6 +88,8 @@ Alle Bilder zeigen Beispieldaten.
   Position, Sperre oder Begrenzung.
 - **Tagestypen:** Werktag, Wochenende, Feiertag, Ferien, Abwesend, Sondertag. Schulferien optional.
 - **Manuelle Bedienung** wird erkannt und pausiert die Automatik für diesen Rollladen.
+- **Pause** endet erst, wenn im Zeitplan der nächste Start kommt. Das Ende eines Zeitfensters bewegt nichts.
+  Schalter *Pause* fürs Haus und je Gruppe, auch per Sprache.
 - **Testmodus:** eine Stunde lang ohne Pause, zum Prüfen von Fahrten und Türkontakten.
 - **Tür-/Fensterkontakt** je Rollladen als Aussperrschutz, stärker als jeder Plan.
 - **Sensorausfall:** je Schutzplan wählbar, immer mit Reparatureintrag in HA.
@@ -146,11 +148,16 @@ Tagestyp, höchster zuerst: Sondertag, Feiertag, Ferien, Abwesend, Wochenende, W
 die Zeile, gilt die nächste zutreffende. Ein Feiertag zählt auch als Wochenende. Die Endzeit richtet
 sich nach dem Tag, an dem sie eintritt (Freitagabend endet nach der Wochenend-Zeile).
 
+**Pause:** dauert bis zum nächsten Start im Zeitplan (oder eine feste Dauer, siehe Einstellungen; ohne
+Zeitfenster immer die Dauer). Auch der Sonnenschutz wartet so lange. Den Schalter *Pause* auszuschalten
+heißt „Fortsetzen“: die Rollläden fahren sofort auf die Planposition. Eine Gruppe auf **Aus** bleibt aus.
+
 **Gruppe „Aus“** pausiert bis auf Widerruf. Schutzpläne mit „gilt auch während einer Pause“ greifen trotzdem.
 
 ### Entitäten, Dienste, Ereignisse
 - Pro Rollladen: Sensor *Entscheidung* und Schalter *Automatik*
-- Haus: Schalter *Automatik*, Sensor *Tagestyp*, Binärsensor *Sonnenschutz freigegeben*
+- Pro Gruppe: Schalter *Pause* (Gerät mit dem Gruppennamen)
+- Haus: Schalter *Automatik* und *Pause*, Sensor *Tagestyp*, Binärsensor *Sonnenschutz freigegeben*
 - Dienste: `simple_cover_plan.pause`, `resume`, `set_special_day`, `refresh_holidays`
 - Ereignisse: `simple_cover_plan_moved`, `simple_cover_plan_move_failed`
 
@@ -248,6 +255,8 @@ All pictures show sample data.
   with a position, a hold or a limit.
 - **Day types:** workday, weekend, public holiday, school holidays, away, special day.
 - **Manual operation** is detected and pauses the automation for that cover.
+- A **pause** ends only when the next schedule starts. The end of a time window moves nothing.
+  *Pause* switch for the house and per group, also by voice.
 - **Test mode:** one hour without pauses, to check drives and door contacts.
 - **Door/window contact** per cover as lockout protection, stronger than every plan.
 - **Failed sensors:** selectable per protection plan, always with a repair notice in HA.
@@ -306,12 +315,17 @@ Day type, highest first: special day, public holiday, school holidays, away, wee
 without a row for a day uses the next applicable one. A public holiday also counts as weekend. The end
 time follows the day it occurs on (a Friday evening ends by the weekend row).
 
+**Pause:** lasts until the next schedule start (or a fixed duration, see Settings; without time windows
+always the duration). Sun protection waits as well. Turning the *Pause* switch off means “Resume”: the
+covers drive to their plan position at once. A group switched **Off** stays off.
+
 A group switched **Off** is paused until you turn it on. Protection plans set to apply during a pause
 still act.
 
 ### Entities, services, events
 - Per cover: *Decision* sensor and *Automation* switch
-- House: *Automation* switch, *Day type* sensor, *Sun protection released* binary sensor
+- Per group: *Pause* switch (device named like the group)
+- House: *Automation* and *Pause* switch, *Day type* sensor, *Sun protection released* binary sensor
 - Services: `simple_cover_plan.pause`, `resume`, `set_special_day`, `refresh_holidays`
 - Events: `simple_cover_plan_moved`, `simple_cover_plan_move_failed`
 
